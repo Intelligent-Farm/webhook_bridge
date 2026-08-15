@@ -26,6 +26,26 @@ const systemStatusText = document.getElementById('systemStatusText');
 const uploadStatusVal = document.getElementById('uploadStatusVal');
 const glanceErrorCount = document.getElementById('glanceErrorCount');
 
+// 页眉药丸真实数据：滚动时间戳队列（5 分钟窗口）+ 最近消息间隔
+const DATA_WINDOW_MS = 5 * 60 * 1000; // 系统健康度统计窗口
+const recentMsgTimes = [];             // 每条 SSE 数据消息的时间戳
+let lastMsgTime = 0;                   // 上一条数据消息时间戳（算上报频率）
+
+// 系统健康度药丸：按最近 5 分钟收到数据的条数估算完整度（期望约每 5 秒一条）
+function updateHealthPill() {
+    const pill = document.getElementById('glanceHealthPill');
+    if (!pill) return;
+    const cutoff = Date.now() - DATA_WINDOW_MS;
+    while (recentMsgTimes.length && recentMsgTimes[0] < cutoff) recentMsgTimes.shift();
+    const ratio = recentMsgTimes.length / 60; // 60 ≈ 5 分钟 / 5 秒
+    const pct = Math.min(100, Math.round(ratio * 100));
+    pill.classList.remove('val-green', 'val-amber', 'val-red');
+    if (ratio >= 0.8) pill.classList.add('val-green');
+    else if (ratio >= 0.4) pill.classList.add('val-amber');
+    else pill.classList.add('val-red');
+    pill.innerText = `${pct}%`;
+}
+
 // ---------- 状态标记防高频刷屏 ----------
 const previousStates = {
     ph: 'good', co2: 'good', soilMoisture: 'good',
@@ -41,6 +61,14 @@ function triggerHeartbeatPulse(element) {
 }
 
 // ---------- 漂亮的非阻塞 Toast 消息框 ----------
+// 扁平 SVG 描边图标(Feather 风格),颜色由 CSS .toast-{type} 控制(currentColor)
+const TOAST_ICONS = {
+    info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
+    success: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
+    warning: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+    alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>'
+};
+
 function showToast(title, message, type = 'alert') {
     const container = document.getElementById('toastContainer');
     if (!container) return;
@@ -48,12 +76,8 @@ function showToast(title, message, type = 'alert') {
     const toast = document.createElement('div');
     toast.className = `toast toast-${type}`;
 
-    let icon = '🟢';
-    if (type === 'alert') icon = '🔴';
-    else if (type === 'warning') icon = '🟡';
-
     toast.innerHTML = `
-        <div class="toast-icon" aria-hidden="true">${icon}</div>
+        <div class="toast-icon" aria-hidden="true">${TOAST_ICONS[type] || TOAST_ICONS.info}</div>
         <div class="toast-content">
             <div class="toast-title">${title}</div>
             <div class="toast-desc">${message}</div>
@@ -62,7 +86,7 @@ function showToast(title, message, type = 'alert') {
 
     container.appendChild(toast);
 
-    // 平滑移除
+    // 平滑移除:依赖 CSS .toast.hiding 的 toastOut 动画 + animationend 事件
     setTimeout(() => {
         toast.classList.add('hiding');
         toast.addEventListener('animationend', () => {
@@ -165,10 +189,10 @@ function updateMetricUI(metricName, value, valElem, fillElem, statusElem, percen
         }[metricName] || metricName;
 
         if (newState === 'alert' && oldState !== 'alert') {
-            showToast(`⚠️ ${metricChinese} 异常警报!`, `当前监测值 ${value}，${details.text.split('·')[0].trim()}！`, 'alert');
+            showToast(`${metricChinese} 异常警报!`, `当前监测值 ${value}，${details.text.split('·')[0].trim()}！`, 'alert');
             addLog(`[异常告警] ${metricChinese} 超出危险区间! 最新数据: ${value}`, 'error');
         } else if (newState === 'warning' && oldState === 'good') {
-            showToast(`⚠️ ${metricChinese} 偏离范围`, `当前监测值 ${value}，${details.text.split('·')[0].trim()}。`, 'warning');
+            showToast(`${metricChinese} 偏离范围`, `当前监测值 ${value}，${details.text.split('·')[0].trim()}。`, 'warning');
             addLog(`[环境警告] ${metricChinese} 偏离舒适区间. 最新数据: ${value}`, 'warn');
         } else if (newState === 'good' && oldState !== 'good') {
             addLog(`[状态恢复] ${metricChinese} 已重新归于舒适区间. 当前数值: ${value}`, 'info');
@@ -253,9 +277,12 @@ function manualRefresh() {
     triggerHeartbeatPulse(airHumValueEl);
 
     const btn = document.getElementById('manualRefreshBtn');
-    const orig = btn.innerHTML;
-    btn.innerHTML = '✅ 已校正最新数据';
-    setTimeout(() => btn.innerHTML = orig, 1200);
+    if (!btn) return;
+    const btnText = btn.querySelector('.btn-text');
+    if (!btnText) return;
+    const orig = btnText.textContent;
+    btnText.textContent = '已校正最新数据';
+    setTimeout(() => { btnText.textContent = orig; }, 1200);
 }
 
 // ---------- 国际化实时时钟同步 ----------
@@ -271,7 +298,8 @@ const clockFormatter = new Intl.DateTimeFormat('zh-CN', {
 
 function updateClock() {
     const d = new Date();
-    document.getElementById('liveClock').innerText = clockFormatter.format(d).replace(/\//g, '/');
+    // 日期在上、时间在下分两行显示(innerText 的 \n 渲染为换行)
+    document.getElementById('liveClock').innerText = clockFormatter.format(d).replace(/\//g, '/').replace(' ', '\n');
 }
 
 // ---------- Chart.js 核心图表逻辑 ----------
@@ -286,13 +314,29 @@ const fieldMapping = {
     airHum: 'air_humi'
 };
 
+// 折线配色单源:首指标翡翠绿、次指标天蓝
+// (仪表环仍使用卡片专属传感器霓虹色,两者互不影响)
+const LINE_COLORS = ['#10b981', '#0ea5e9'];
+
+// 指标扁平 SVG 图标(纯描边,继承 currentColor,与卡片图标同语言)
+const SVG = (paths) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const METRIC_ICONS = {
+    ph: SVG('<path d="M9 3h6M10 3v14a4 4 0 0 0 8 0V3M14 3v6"/>'),
+    co2: SVG('<path d="M2 8h10c1.5 0 2.5-1 2.5-2.5S13.5 3 12 3h-2M2 12h14c1.5 0 2.5 1 2.5 2.5S17.5 17 16 17h-2M2 16h8"/>'),
+    soil_humi: SVG('<path d="M12 22a7 7 0 0 0 7-7c0-4.3-7-13-7-13S5 10.7 5 15a7 7 0 0 0 7 7z"/>'),
+    light: SVG('<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>'),
+    temp: SVG('<path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/>'),
+    air_humi: SVG('<path d="M18 10h-.01c.01-.16.01-.32.01-.48a5.5 5.5 0 0 0-10.32-2.58A5 5 0 0 0 4 11.5a5 5 0 0 0 5 5h9a4.5 4.5 0 0 0 0-9z"/><line x1="8" y1="18" x2="8" y2="20"/><line x1="12" y1="18" x2="12" y2="20"/><line x1="16" y1="18" x2="16" y2="20"/>'),
+    chart: SVG('<line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/>')
+};
+
 const paramConfig = {
-    ph: { name: '土壤 pH 值', unit: '', icon: '🧪', yLabel: 'pH值', color: '#c084fc' },
-    co2: { name: 'CO₂ 浓度', unit: 'ppm', icon: '💨', yLabel: '浓度 (ppm)', color: '#34d399' },
-    soil_humi: { name: '土壤湿度', unit: '%', icon: '💧', yLabel: '相对湿度 (%)', color: '#60a5fa' },
-    light: { name: '光照强度', unit: 'lux', icon: '☀️', yLabel: '光照 (lux)', color: '#fbbf24' },
-    temp: { name: '空气温度', unit: '°C', icon: '🌡️', yLabel: '温度 (°C)', color: '#f87171' },
-    air_humi: { name: '空气湿度', unit: '%', icon: '🌧️', yLabel: '相对湿度 (%)', color: '#22d3ee' }
+    ph: { name: '土壤 pH 值', unit: '', icon: METRIC_ICONS.ph, yLabel: 'pH值' },
+    co2: { name: 'CO₂ 浓度', unit: 'ppm', icon: METRIC_ICONS.co2, yLabel: '浓度 (ppm)' },
+    soil_humi: { name: '土壤湿度', unit: '%', icon: METRIC_ICONS.soil_humi, yLabel: '相对湿度 (%)' },
+    light: { name: '光照强度', unit: 'lux', icon: METRIC_ICONS.light, yLabel: '光照 (lux)' },
+    temp: { name: '空气温度', unit: '°C', icon: METRIC_ICONS.temp, yLabel: '温度 (°C)' },
+    air_humi: { name: '空气湿度', unit: '%', icon: METRIC_ICONS.air_humi, yLabel: '相对湿度 (%)' }
 };
 
 function getSelectedMetrics() {
@@ -337,8 +381,6 @@ const widescreenCrosshair = {
 
         ctx.save();
 
-        const isLight = document.body.classList.contains('light-theme');
-
         // 1. Get corresponding X scale index and time label
         const xScale = scales.x;
         const xIndex = xScale.getValueForPixel(x);
@@ -352,7 +394,7 @@ const widescreenCrosshair = {
         const snappedX = xScale.getPixelForValue(xIndex);
 
         // 2. Draw vertical and horizontal dashed crosshairs
-        ctx.strokeStyle = isLight ? 'rgba(71, 85, 105, 0.35)' : 'rgba(148, 163, 184, 0.35)';
+        ctx.strokeStyle = 'rgba(100, 116, 139, 0.4)';
         ctx.lineWidth = 1.2;
         ctx.setLineDash([5, 5]);
 
@@ -422,9 +464,9 @@ const widescreenCrosshair = {
             tooltipY = bottom - tooltipHeight - 5;
         }
 
-        // Card styling: acrylic translucent look
-        ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.96)' : 'rgba(8, 20, 13, 0.96)';
-        ctx.strokeStyle = isLight ? '#cbd5e1' : 'rgba(16, 185, 129, 0.3)';
+        // Card styling: 白色玻璃拟态卡片
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.98)';
+        ctx.strokeStyle = '#cbd5e1';
         ctx.lineWidth = 1.5;
         
         ctx.beginPath();
@@ -437,12 +479,12 @@ const widescreenCrosshair = {
         ctx.stroke();
 
         // Time axis header
-        ctx.font = "bold 11px 'Outfit', sans-serif";
-        ctx.fillStyle = isLight ? '#475569' : '#34d399';
-        ctx.fillText(`🕒 时间: ${timeLabel}`, tooltipX + padding, tooltipY + padding + 10);
+        ctx.font = "bold 11px 'Plus Jakarta Sans', sans-serif";
+        ctx.fillStyle = '#475569';
+        ctx.fillText(`时间: ${timeLabel}`, tooltipX + padding, tooltipY + padding + 10);
 
         // Divider
-        ctx.strokeStyle = isLight ? 'rgba(0, 0, 0, 0.08)' : 'rgba(255, 255, 255, 0.08)';
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.08)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(tooltipX + padding, tooltipY + padding + 16);
@@ -460,7 +502,7 @@ const widescreenCrosshair = {
 
             // Label and Value text
             ctx.font = "600 11px 'Plus Jakarta Sans', sans-serif";
-            ctx.fillStyle = isLight ? '#334155' : '#e2e8f0';
+            ctx.fillStyle = '#334155';
             
             const displayName = pt.label.split(' ')[0];
             const text = `${displayName}: ${pt.value}`;
@@ -478,15 +520,11 @@ async function renderChartFromAPI() {
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
 
-    const isLight = document.body.classList.contains('light-theme');
-    const labelColor = isLight ? '#334155' : '#a3b8cc';
-    const tickColor = isLight ? '#475569' : '#64748b';
-    const gridColor = isLight ? 'rgba(0, 0, 0, 0.05)' : 'rgba(255, 255, 255, 0.03)';
-    const xGridColor = isLight ? 'rgba(0, 0, 0, 0.03)' : 'rgba(255, 255, 255, 0.02)';
-    const tooltipBg = isLight ? 'rgba(255, 255, 255, 0.98)' : 'rgba(12, 30, 20, 0.95)';
-    const tooltipTitle = isLight ? '#0f172a' : '#ffffff';
-    const tooltipBody = isLight ? '#334155' : '#e2e8f0';
-    const tooltipBorder = isLight ? 'rgba(0, 0, 0, 0.08)' : 'rgba(255, 255, 255, 0.08)';
+    // 翡翠绿浅色主题下的图表配色常量(对齐 smart-agri-dashboard 绿调网格)
+    const labelColor = '#334155';
+    const tickColor = '#475569';
+    const gridColor = 'rgba(20, 83, 45, 0.06)';
+    const xGridColor = 'rgba(20, 83, 45, 0.04)';
 
     const selectedFields = getSelectedMetrics();
     if (selectedFields.length === 0) {
@@ -505,7 +543,7 @@ async function renderChartFromAPI() {
         const start = document.getElementById('customStartDate').value; // "YYYY-MM-DDTHH:MM"
         const end = document.getElementById('customEndDate').value;
         if (!start) {
-            showToast("⚠️ 输入失效", "自定义查询必须选择开始时间与日期", "warning");
+            showToast("输入失效", "自定义查询必须选择开始时间与日期", "warning");
             return;
         }
         // datetime-local 格式需要编码，因为包含特殊字符
@@ -522,7 +560,7 @@ async function renderChartFromAPI() {
 
         // 检查数据是否为空
         if (!data.labels || data.labels.length === 0) {
-            showToast("⚠️ 查询失败", "所选时间范围内暂无数据，请尝试调整时间范围或检查传感器是否正常工作", "warning");
+            showToast("查询失败", "所选时间范围内暂无数据，请尝试调整时间范围或检查传感器是否正常工作", "warning");
             return;
         }
 
@@ -534,26 +572,27 @@ async function renderChartFromAPI() {
         selectedFields.forEach((field, index) => {
             const cfg = paramConfig[field];
             const axisId = `y${index === 0 ? '' : '1'}`;
+            const lineColor = LINE_COLORS[index % LINE_COLORS.length];
 
-            let fillBg = cfg.color + '12';
+            let fillBg = lineColor + '12';
             if (chartType === 'line') {
                 const gradient = ctx.createLinearGradient(0, 0, 0, 320);
-                gradient.addColorStop(0, cfg.color + '38');
-                gradient.addColorStop(1, cfg.color + '00');
+                gradient.addColorStop(0, lineColor + '38');
+                gradient.addColorStop(1, lineColor + '00');
                 fillBg = gradient;
             } else {
-                fillBg = cfg.color;
+                fillBg = lineColor;
             }
 
             datasets.push({
                 label: `${cfg.name} (${cfg.unit})`,
                 data: data.datasets[field],
-                borderColor: cfg.color,
+                borderColor: lineColor,
                 backgroundColor: fillBg,
                 borderWidth: 2.5,
                 tension: 0.35,
                 fill: chartType === 'line',
-                pointBackgroundColor: cfg.color,
+                pointBackgroundColor: lineColor,
                 pointBorderColor: '#ffffff',
                 pointBorderWidth: 1.5,
                 pointRadius: 0,
@@ -642,7 +681,7 @@ async function openModal(dataType) {
     });
 
     const cfg = paramConfig[dbField];
-    document.getElementById('modalIcon').innerText = cfg.icon || '📊';
+    document.getElementById('modalIcon').innerHTML = cfg.icon || METRIC_ICONS.chart;
     document.getElementById('modalTitle').innerHTML = `历史趋势分析`;
 
     document.getElementById('chartModal').style.display = 'flex';
@@ -667,7 +706,7 @@ function handleCheckboxLimit() {
 function exportCsv() {
     const selectedFields = getSelectedMetrics();
     if (selectedFields.length === 0) {
-        showToast("⚠️ 导出失败", "请先在指标列表中勾选至少一个环境监测项", "warning");
+        showToast("导出失败", "请先在指标列表中勾选至少一个环境监测项", "warning");
         return;
     }
 
@@ -679,11 +718,11 @@ function exportCsv() {
         const start = document.getElementById('customStartDate').value; // "YYYY-MM-DDTHH:MM"
         const end   = document.getElementById('customEndDate').value;
         if (!start) {
-            showToast("⚠️ 导出失败", "自定义导出区间必须选择开始时间与日期", "warning");
+            showToast("导出失败", "自定义导出区间必须选择开始时间与日期", "warning");
             return;
         }
         if (end && new Date(end) <= new Date(start)) {
-            showToast("⚠️ 无效区间", "结束时间必须晚于开始时间", "warning");
+            showToast("无效区间", "结束时间必须晚于开始时间", "warning");
             return;
         }
         // datetime-local 返回值补全秒
@@ -738,14 +777,15 @@ document.addEventListener('DOMContentLoaded', () => {
         lastMessageTime = Date.now();
 
         // 更新侧边栏状态指示器为”正常”
-        systemStatusDot.style.background = '#34d399';
+        systemStatusDot.classList.remove('offline');
+        systemStatusDot.classList.add('online');
         systemStatusText.innerText = '实时正常监测';
-        uploadStatusVal.innerText = 'SSE Online';
+        uploadStatusVal.innerText = '实时连接';
 
         if (disconnectToastShown) {
             // 之前处于断连状态，现在恢复了 → 弹出重连提示
-            showToast('🔗 网络已恢复', '数据推流连接已重新建立，监测恢复正常', 'info');
-            addLog('✅ 网络已恢复，数据推流连接重新建立。', 'info');
+            showToast('网络已恢复', '数据推流连接已重新建立，监测恢复正常', 'info');
+            addLog('网络已恢复，数据推流连接重新建立。', 'info');
             disconnectToastShown = false;
         } else {
             addLog('已接入智慧温室数据推流层 (SSE)。', 'info');
@@ -755,13 +795,14 @@ document.addEventListener('DOMContentLoaded', () => {
     evtSource.onerror = function () {
         sseConnected = false;
 
-        systemStatusDot.style.background = '#f87171';
+        systemStatusDot.classList.remove('online');
+        systemStatusDot.classList.add('offline');
         systemStatusText.innerText = '连接已被断开';
-        uploadStatusVal.innerText = 'Reconnecting';
+        uploadStatusVal.innerText = '重新连接中';
 
         if (!disconnectToastShown) {
-            showToast('⚠️ 网络连接已断开', '正在尝试重新连接数据推流…', 'alert');
-            addLog('🔴 网络断开，正在尝试重组推流连接…', 'error');
+            showToast('网络连接已断开', '正在尝试重新连接数据推流…', 'alert');
+            addLog('网络断开，正在尝试重组推流连接…', 'error');
             disconnectToastShown = true;
         }
     };
@@ -770,15 +811,26 @@ document.addEventListener('DOMContentLoaded', () => {
         // 更新心跳时间戳（每次收到真实数据都刷新）
         lastMessageTime = Date.now();
 
+        // 页眉药丸：上报频率 = 最近两条消息间隔；健康度 = 5 分钟窗口内消息密度
+        const nowTs = Date.now();
+        if (lastMsgTime > 0) {
+            const freqPill = document.getElementById('glanceFreqPill');
+            if (freqPill) freqPill.innerText = `每 ${((nowTs - lastMsgTime) / 1000).toFixed(1)} 秒`;
+        }
+        lastMsgTime = nowTs;
+        recentMsgTimes.push(nowTs);
+        updateHealthPill();
+
         // 如果之前标记为断连但收到了数据（竞态条件保护）
         if (!sseConnected) {
             sseConnected = true;
-            systemStatusDot.style.background = '#34d399';
+            systemStatusDot.classList.remove('offline');
+            systemStatusDot.classList.add('online');
             systemStatusText.innerText = '实时正常监测';
-            uploadStatusVal.innerText = 'SSE Online';
+            uploadStatusVal.innerText = '实时连接';
             if (disconnectToastShown) {
-                showToast('🔗 网络已恢复', '数据推流连接已重新建立', 'info');
-                addLog('✅ 网络已恢复，数据推流连接重新建立。', 'info');
+                showToast('网络已恢复', '数据推流连接已重新建立', 'info');
+                addLog('网络已恢复，数据推流连接重新建立。', 'info');
                 disconnectToastShown = false;
             }
         }
@@ -857,16 +909,18 @@ document.addEventListener('DOMContentLoaded', () => {
         if (sseConnected && (now - lastMessageTime) > SSE_HEARTBEAT_TIMEOUT) {
             // 超过35秒没收到任何数据，大概率是 TCP 半开连接，主动标记为断连
             sseConnected = false;
-            systemStatusDot.style.background = '#f87171';
+            systemStatusDot.classList.remove('online');
+            systemStatusDot.classList.add('offline');
             systemStatusText.innerText = '连接超时无响应';
-            uploadStatusVal.innerText = 'Timeout';
+            uploadStatusVal.innerText = '连接超时';
 
             if (!disconnectToastShown) {
-                showToast('⚠️ 数据连接超时', '超过 35 秒未收到传感器数据，网络可能已中断', 'alert');
-                addLog('🔴 数据连接超时：超过 35 秒未收到任何传感器数据，网络可能已中断。', 'error');
+                showToast('数据连接超时', '超过 35 秒未收到传感器数据，网络可能已中断', 'alert');
+                addLog('数据连接超时：超过 35 秒未收到任何传感器数据，网络可能已中断。', 'error');
                 disconnectToastShown = true;
             }
         }
+        updateHealthPill(); // 数据静默时健康度随窗口滑动自动降级
     }, 8000);
 
     setInterval(updateClock, 1000);
@@ -914,43 +968,16 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    // ---------- 浅色/深色主题动态 SVG 切换控制 ----------
-    const themeBtn = document.getElementById('themeToggleBtn');
-
-    // 初始化主题状态 (默认为深色主题)
-    const isLightMode = localStorage.getItem('themeMode') === 'light';
-    if (isLightMode) {
-        document.body.classList.add('light-theme');
-    }
-
-    if (themeBtn) {
-        themeBtn.addEventListener('click', () => {
-            const currentLight = document.body.classList.toggle('light-theme');
-            localStorage.setItem('themeMode', currentLight ? 'light' : 'dark');
-
-            if (currentLight) {
-                showToast("☀️ 已切换为浅色模式");
-            } else {
-                showToast("🌙 已切换为深色模式");
-            }
-
-            // 动态刷新历史趋势分析图的网格和标签颜色！
-            if (document.getElementById('chartModal') && document.getElementById('chartModal').style.display === 'flex') {
-                renderChartFromAPI();
-            }
-        });
-    }
+    // 主题已固定为翡翠绿浅色(对齐 smart-agri-dashboard),主题切换逻辑已移除
 });
 
 // ---------- 系统运行终端控制逻辑 ----------
 let systemLogs = [];
-let hasNewLog = false;  // 标记是否有新日志需要提示
 
 // 新增日志
 function addNewLog(log) {
     systemLogs.push(log);
-    hasNewLog = true;           // 有新日志
-    updateLogCounts();          // 添加类，点亮状态点
+    updateLogCounts();
     saveLogs();
 }
 
@@ -965,19 +992,12 @@ document.addEventListener('DOMContentLoaded', function() {
     if (saved) {
         systemLogs = JSON.parse(saved);
     }
-    // hasNewLog 保持 false，视为已读
     updateLogCounts();
 });
 
 //更新日志统计
 function updateLogCounts() {
     const total = systemLogs.length;
-    const badgeEl = document.getElementById('logStatusDotInline');
-
-    if (badgeEl) {
-        // 根据 hasNewLog 开关状态控制类
-        badgeEl.classList.toggle('new-log-dot', hasNewLog);
-    }
 
     const countEl = document.getElementById('logCount');
     if (countEl) countEl.innerText = `共 ${total} 条日志`;
@@ -988,9 +1008,7 @@ function updateLogCounts() {
 }
 
 function openLogModal() {
-     // 标记所有日志已读（熄灭提示）
-    hasNewLog = false;
-    updateLogCounts();   // 移除 'new-log-dot' 类
+    updateLogCounts();
 
     // 打开模态框
     const modal = document.getElementById('logModal');
@@ -1013,24 +1031,258 @@ function closeLogModal() {
 }
 
 
-function openAiModal() {
-    const modal = document.getElementById('aiModal');
-    if (modal) {
-        modal.style.display = 'flex';
-        document.getElementById('closeAiModalBtn')?.focus();
+// ---------- AI 助手悬浮球 + 悬浮面板交互(对齐 smart-agri-dashboard) ----------
+function openAiPanel() {
+    const panel = document.getElementById('aiPanel');
+    if (!panel) return;
+    panel.style.display = 'flex';
+    applyAiPanelState();
 
-        // Scroll chat area to bottom
-        const chatArea = document.getElementById('aiChatArea');
-        if (chatArea) {
-            chatArea.scrollTop = chatArea.scrollHeight;
+    // 滚动聊天区到底部
+    const chatArea = document.getElementById('aiChatArea');
+    if (chatArea) chatArea.scrollTop = chatArea.scrollHeight;
+}
+
+function closeAiPanel() {
+    const panel = document.getElementById('aiPanel');
+    if (panel) panel.style.display = 'none';
+}
+
+function toggleAiPanel() {
+    const panel = document.getElementById('aiPanel');
+    if (!panel) return;
+    if (panel.style.display === 'flex') closeAiPanel();
+    else openAiPanel();
+}
+
+// 面板位置/尺寸记忆:localStorage('aiPanelState') { w, h, left, top }
+function getAiPanelState() {
+    try { return JSON.parse(localStorage.getItem('aiPanelState') || 'null'); }
+    catch { return null; }
+}
+
+function applyAiPanelState() {
+    const panel = document.getElementById('aiPanel');
+    if (!panel) return;
+    const st = getAiPanelState();
+    if (st && typeof st.w === 'number' && typeof st.h === 'number') {
+        panel.style.width = Math.min(Math.max(280, st.w), window.innerWidth - 16) + 'px';
+        panel.style.height = Math.min(Math.max(320, st.h), window.innerHeight - 16) + 'px';
+        if (typeof st.left === 'number' && typeof st.top === 'number') {
+            panel.style.left = st.left + 'px';
+            panel.style.top = st.top + 'px';
+            panel.style.right = 'auto';
+            panel.style.bottom = 'auto';
         }
     }
+    requestAnimationFrame(clampAiPanelToViewport);
 }
 
-function closeAiModal() {
-    const modal = document.getElementById('aiModal');
-    if (modal) modal.style.display = 'none';
+function clampAiPanelToViewport() {
+    const panel = document.getElementById('aiPanel');
+    if (!panel) return;
+    const r = panel.getBoundingClientRect();
+    const vw = window.innerWidth, vh = window.innerHeight;
+    let left = r.left, top = r.top;
+    left = Math.min(Math.max(8, left), Math.max(8, vw - r.width - 8));
+    top = Math.min(Math.max(8, top), Math.max(8, vh - r.height - 8));
+    panel.style.left = left + 'px';
+    panel.style.top = top + 'px';
+    panel.style.right = 'auto';
+    panel.style.bottom = 'auto';
 }
+
+function saveAiPanelState() {
+    const panel = document.getElementById('aiPanel');
+    if (!panel) return;
+    const r = panel.getBoundingClientRect();
+    localStorage.setItem('aiPanelState', JSON.stringify({ w: r.width, h: r.height, left: r.left, top: r.top }));
+}
+
+// 顶部拖动条移动面板:按下时缓存矩形,rAF 节流
+// (DEVLOG 7.7:pointermove 内不调 getBoundingClientRect,避免 layout thrashing)
+function initAiPanelDrag() {
+    const bar = document.getElementById('aiDragBar');
+    if (!bar) return;
+    bar.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        const panel = document.getElementById('aiPanel');
+        const rect = panel.getBoundingClientRect();
+        const startX = e.clientX, startY = e.clientY;
+        const baseLeft = rect.left, baseTop = rect.top;
+        let raf = null, lastX = startX, lastY = startY;
+
+        const onMove = (ev) => {
+            lastX = ev.clientX; lastY = ev.clientY;
+            if (raf) return;
+            raf = requestAnimationFrame(() => {
+                panel.style.left = (baseLeft + lastX - startX) + 'px';
+                panel.style.top = (baseTop + lastY - startY) + 'px';
+                panel.style.right = 'auto';
+                panel.style.bottom = 'auto';
+                raf = null;
+            });
+        };
+        const onUp = () => {
+            if (raf) cancelAnimationFrame(raf);
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            saveAiPanelState();
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp, { once: true });
+    });
+}
+
+// 四角缩放:对侧角固定,统一以 left/top 定位
+function initAiPanelResize() {
+    document.querySelectorAll('.ai-rs').forEach(handle => {
+        handle.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const panel = document.getElementById('aiPanel');
+            const dir = handle.dataset.dir;
+            const rect = panel.getBoundingClientRect();
+            const startX = e.clientX, startY = e.clientY;
+            const base = { left: rect.left, top: rect.top, w: rect.width, h: rect.height };
+            const MIN_W = 280, MIN_H = 320;
+            let raf = null, lastX = startX, lastY = startY;
+
+            const onMove = (ev) => {
+                lastX = ev.clientX; lastY = ev.clientY;
+                if (raf) return;
+                raf = requestAnimationFrame(() => {
+                    let { left, top, w, h } = base;
+                    const dx = lastX - startX, dy = lastY - startY;
+                    if (dir.includes('r')) w = base.w + dx;
+                    if (dir.includes('l')) { w = base.w - dx; left = base.left + dx; }
+                    if (dir.includes('b')) h = base.h + dy;
+                    if (dir.includes('t')) { h = base.h - dy; top = base.top + dy; }
+                    if (w < MIN_W) { if (dir.includes('l')) left -= (MIN_W - w); w = MIN_W; }
+                    if (h < MIN_H) { if (dir.includes('t')) top -= (MIN_H - h); h = MIN_H; }
+                    panel.style.left = left + 'px';
+                    panel.style.top = top + 'px';
+                    panel.style.width = w + 'px';
+                    panel.style.height = h + 'px';
+                    panel.style.right = 'auto';
+                    panel.style.bottom = 'auto';
+                    raf = null;
+                });
+            };
+            const onUp = () => {
+                if (raf) cancelAnimationFrame(raf);
+                window.removeEventListener('pointermove', onMove);
+                window.removeEventListener('pointerup', onUp);
+                saveAiPanelState();
+            };
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', onUp, { once: true });
+        });
+    });
+}
+
+// 悬浮球:长按 120ms 激活拖拽、激活瞬间对齐指针、反馈只加深投影绝不 scale;
+// 单击切换面板;位置记忆在 localStorage('aiFabPos')
+function initAiFab() {
+    const fab = document.getElementById('aiFab');
+    if (!fab) return;
+
+    // 恢复记忆位置
+    try {
+        const st = JSON.parse(localStorage.getItem('aiFabPos') || 'null');
+        if (st && typeof st.left === 'number' && typeof st.top === 'number') {
+            fab.style.left = st.left + 'px';
+            fab.style.top = st.top + 'px';
+            fab.style.right = 'auto';
+            fab.style.bottom = 'auto';
+        }
+    } catch { }
+
+    let pressTimer = null, dragging = false, moved = false;
+    let startX = 0, startY = 0, lastX = 0, lastY = 0, baseLeft = 0, baseTop = 0, raf = null;
+
+    fab.addEventListener('pointerdown', (e) => {
+        startX = e.clientX; startY = e.clientY;
+        moved = false;
+        pressTimer = setTimeout(() => {
+            dragging = true;
+            fab.classList.add('fab-drag-arm');
+            const r = fab.getBoundingClientRect();
+            baseLeft = r.left; baseTop = r.top;
+        }, 120);
+    });
+
+    window.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        if (Math.abs(e.clientX - startX) > 4 || Math.abs(e.clientY - startY) > 4) moved = true;
+        lastX = e.clientX; lastY = e.clientY;
+        if (raf) return;
+        raf = requestAnimationFrame(() => {
+            fab.style.left = (baseLeft + lastX - startX) + 'px';
+            fab.style.top = (baseTop + lastY - startY) + 'px';
+            fab.style.right = 'auto';
+            fab.style.bottom = 'auto';
+            raf = null;
+        });
+    });
+
+    window.addEventListener('pointerup', () => {
+        clearTimeout(pressTimer);
+        if (dragging) {
+            dragging = false;
+            fab.classList.remove('fab-drag-arm');
+            const r = fab.getBoundingClientRect();
+            localStorage.setItem('aiFabPos', JSON.stringify({ left: r.left, top: r.top }));
+            if (moved) {
+                // 拖拽结束后的派生 click 应被吞掉,避免误开面板
+                fab.dataset.suppress = '1';
+                setTimeout(() => delete fab.dataset.suppress, 0);
+            }
+        }
+    });
+
+    fab.addEventListener('click', () => {
+        if (fab.dataset.suppress) return;
+        toggleAiPanel();
+    });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    initAiFab();
+    initAiPanelDrag();
+    initAiPanelResize();
+    document.getElementById('closeAiPanelBtn')?.addEventListener('click', closeAiPanel);
+});
+
+// ---------- 侧边栏折叠/展开(状态记忆在 localStorage('sidebarCollapsed')) ----------
+function initSidebarToggle() {
+    const sidebar = document.querySelector('.sidebar');
+    const btn = document.getElementById('sidebarToggleBtn');
+    if (!sidebar || !btn) return;
+
+    const stored = () => { try { return localStorage.getItem('sidebarCollapsed') === '1'; } catch { return false; } };
+    const apply = (collapsed) => {
+        sidebar.classList.toggle('collapsed', collapsed);
+        btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        btn.title = collapsed ? '展开侧边栏' : '收起侧边栏';
+    };
+
+    apply(stored());
+
+    btn.addEventListener('click', () => {
+        const collapsed = sidebar.classList.toggle('collapsed');
+        apply(collapsed);
+        try { localStorage.setItem('sidebarCollapsed', collapsed ? '1' : '0'); } catch { }
+    });
+
+    // 移动端(≤768px)无折叠形态:切回桌面时恢复记忆的折叠态
+    const mq = window.matchMedia('(max-width: 768px)');
+    const onMq = (e) => apply(e.matches ? false : stored());
+    if (mq.addEventListener) mq.addEventListener('change', onMq);
+    else mq.addListener(onMq);
+}
+
+document.addEventListener('DOMContentLoaded', initSidebarToggle);
 
 document.addEventListener('DOMContentLoaded', () => {
     try {
@@ -1060,8 +1312,9 @@ document.addEventListener('DOMContentLoaded', () => {
     // 键盘 Esc 关闭支持
     window.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
+            closeModal();
             closeLogModal();
-            closeAiModal();
+            closeAiPanel();
         }
     });
 
@@ -1074,14 +1327,7 @@ document.addEventListener('DOMContentLoaded', () => {
         systemLogs.forEach(renderLog);
     });
 
-    // AI 农事助手模态框事件绑定
-    document.getElementById('openAiModalBtn')?.addEventListener('click', openAiModal);
-    document.getElementById('closeAiModalBtn')?.addEventListener('click', closeAiModal);
-
-    window.addEventListener('click', (e) => {
-        const aiModal = document.getElementById('aiModal');
-        if (e.target === aiModal) closeAiModal();
-    });
+    // AI 助手事件绑定已迁移至悬浮球/面板交互模块(见 initAiFab/initAiPanelDrag/initAiPanelResize)
 });
 
 const logTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
@@ -1101,8 +1347,6 @@ function addLog(message, level = 'info') {
 
     if (systemLogs.length > 1000) systemLogs.shift();
 
-    hasNewLog = true;  // 标记有新日志
-
     updateLogCounts();
     renderLog(logObj);
     saveLogs();
@@ -1118,9 +1362,9 @@ function renderLog(log) {
     const entry = document.createElement('div');
     entry.className = `log-entry log-${log.level}`;
 
-    let prefix = '[INFO]  🟢';
-    if (log.level === 'warn') prefix = '[WARN]  🟡';
-    if (log.level === 'error') prefix = '[ERROR] 🔴';
+    let prefix = '[INFO]';
+    if (log.level === 'warn') prefix = '[WARN]';
+    if (log.level === 'error') prefix = '[ERROR]';
 
     entry.innerHTML = `<span class="log-time">[${log.time}]</span> <span class="log-msg">${prefix} ${log.message}</span>`;
     terminal.appendChild(entry);
@@ -1139,7 +1383,7 @@ function clearLogs() {
 
 function exportLogs() {
     if (systemLogs.length === 0) {
-        showToast("⚠️ 导出失败", "当前日志终端暂无任何数据记录可供导出", "warning");
+        showToast("导出失败", "当前日志终端暂无任何数据记录可供导出", "warning");
         return;
     }
 
@@ -1208,17 +1452,17 @@ async function saveUsername() {
     const newUsername = document.getElementById('newUsername').value.trim();
     
     if (!newUsername) {
-        showToast('⚠️ 修改失败', '请输入新用户名', 'warning');
+        showToast('修改失败', '请输入新用户名', 'warning');
         return;
     }
     
     if (newUsername.length < 3 || newUsername.length > 20) {
-        showToast('⚠️ 修改失败', '用户名长度需在3-20字符之间', 'warning');
+        showToast('修改失败', '用户名长度需在3-20字符之间', 'warning');
         return;
     }
     
     if (newUsername === currentUserProfile?.username) {
-        showToast('⚠️ 修改失败', '新用户名与当前用户名相同', 'warning');
+        showToast('修改失败', '新用户名与当前用户名相同', 'warning');
         return;
     }
     
@@ -1234,17 +1478,17 @@ async function saveUsername() {
         const data = await response.json();
         
         if (data.code === 0) {
-            showToast('✅ 修改成功', '用户名已更新', 'info');
+            showToast('修改成功', '用户名已更新', 'info');
             currentUserProfile.username = newUsername;
             document.getElementById('currentUsername').value = newUsername;
             document.getElementById('newUsername').value = '';
             
             document.querySelector('.pill-val.val-green').innerText = newUsername;
         } else {
-            showToast('⚠️ 修改失败', data.message, 'warning');
+            showToast('修改失败', data.message, 'warning');
         }
     } catch (err) {
-        showToast('⚠️ 修改失败', '网络错误，请稍后重试', 'warning');
+        showToast('修改失败', '网络错误，请稍后重试', 'warning');
     }
 }
 
@@ -1254,17 +1498,17 @@ async function savePassword() {
     const confirmPassword = document.getElementById('confirmPassword').value.trim();
     
     if (!oldPassword || !newPassword) {
-        showToast('⚠️ 修改失败', '原密码和新密码不能为空', 'warning');
+        showToast('修改失败', '原密码和新密码不能为空', 'warning');
         return;
     }
     
     if (newPassword !== confirmPassword) {
-        showToast('⚠️ 修改失败', '两次输入的新密码不一致', 'warning');
+        showToast('修改失败', '两次输入的新密码不一致', 'warning');
         return;
     }
     
     if (newPassword.length < 6) {
-        showToast('⚠️ 修改失败', '新密码长度至少6位', 'warning');
+        showToast('修改失败', '新密码长度至少6位', 'warning');
         return;
     }
     
@@ -1284,16 +1528,16 @@ async function savePassword() {
         const data = await response.json();
         
         if (data.code === 0) {
-            showToast('✅ 修改成功', '密码已更新，请重新登录', 'info');
+            showToast('修改成功', '密码已更新，请重新登录', 'info');
             document.getElementById('oldPassword').value = '';
             document.getElementById('newPassword').value = '';
             document.getElementById('confirmPassword').value = '';
             closeSettingsModal();
         } else {
-            showToast('⚠️ 修改失败', data.message, 'warning');
+            showToast('修改失败', data.message, 'warning');
         }
     } catch (err) {
-        showToast('⚠️ 修改失败', '网络错误，请稍后重试', 'warning');
+        showToast('修改失败', '网络错误，请稍后重试', 'warning');
     }
 }
 
@@ -1333,25 +1577,20 @@ async function checkAiStatus() {
         const data = await response.json();
         const statusDot = document.getElementById('aiStatusDot');
         const statusText = document.getElementById('aiStatusText');
-        const inlineDot = document.getElementById('aiStatusDotInline');
 
         if (data.code === 0 && data.data.configured) {
             if (statusDot) statusDot.classList.add('ai-status-online');
             if (statusText) statusText.innerText = '已连接';
-            if (inlineDot) { inlineDot.classList.add('online'); inlineDot.classList.remove('offline'); }
         } else {
             if (statusDot) statusDot.classList.add('ai-status-offline');
             if (statusText) statusText.innerText = '未配置';
-            if (inlineDot) { inlineDot.classList.add('offline'); inlineDot.classList.remove('online'); }
             addLog('AI 农事助手未配置 API Key，请在 .env 文件中设置', 'warn');
         }
     } catch (err) {
         const statusDot = document.getElementById('aiStatusDot');
         const statusText = document.getElementById('aiStatusText');
-        const inlineDot = document.getElementById('aiStatusDotInline');
         if (statusDot) statusDot.classList.add('ai-status-offline');
         if (statusText) statusText.innerText = '不可用';
-        if (inlineDot) { inlineDot.classList.add('offline'); inlineDot.classList.remove('online'); }
     }
 }
 
@@ -1405,9 +1644,8 @@ function showAiLoading() {
     chatArea.scrollTop = chatArea.scrollHeight;
 
     const sendBtn = document.getElementById('aiSendBtn');
-    const quickBtn = document.getElementById('aiQuickAnalyzeBtn');
     if (sendBtn) sendBtn.disabled = true;
-    if (quickBtn) quickBtn.disabled = true;
+    document.querySelectorAll('.ai-chip').forEach(chip => chip.disabled = true);
 }
 
 function hideAiLoading() {
@@ -1416,9 +1654,8 @@ function hideAiLoading() {
     if (loadingDiv) loadingDiv.remove();
 
     const sendBtn = document.getElementById('aiSendBtn');
-    const quickBtn = document.getElementById('aiQuickAnalyzeBtn');
     if (sendBtn) sendBtn.disabled = false;
-    if (quickBtn) quickBtn.disabled = false;
+    document.querySelectorAll('.ai-chip').forEach(chip => chip.disabled = false);
 }
 
 async function askAI(question = '') {
@@ -1454,7 +1691,7 @@ async function askAI(question = '') {
         if (data.code === 202) {
             // Queue full — auto-retry after 3 seconds
             hideAiLoading();
-            showToast('⏳ 排队等待中', '当前访问人数较多，3秒后自动重试...', 'info');
+            showToast('排队等待中', '当前访问人数较多，3秒后自动重试...', 'info');
             addLog(`AI 排队等待: ${data.message}`, 'info');
             setTimeout(() => askAI(''), 3000);
         } else if (data.code === 0) {
@@ -1469,16 +1706,16 @@ async function askAI(question = '') {
 
                 addLog(`AI 农事助手回复: ${responseText.substring(0, 50)}...`, 'info');
             } else {
-                showToast('⚠️ AI 返回为空', 'AI 未返回有效内容，请重试', 'warning');
+                showToast('AI 返回为空', 'AI 未返回有效内容，请重试', 'warning');
                 addLog('AI 返回内容为空，请重试', 'error');
             }
         } else {
-            showToast('⚠️ AI 请求失败', data.message, 'warning');
+            showToast('AI 请求失败', data.message, 'warning');
             addLog(`AI 请求失败: ${data.message}`, 'error');
         }
     } catch (err) {
         hideAiLoading();
-        showToast('⚠️ AI 请求失败', '网络错误，请稍后重试', 'warning');
+        showToast('AI 请求失败', '网络错误，请稍后重试', 'warning');
         addLog(`AI 请求异常: ${err}`, 'error');
     }
 }
@@ -1486,8 +1723,11 @@ async function askAI(question = '') {
 document.addEventListener('DOMContentLoaded', () => {
     checkAiStatus();
 
-    document.getElementById('aiQuickAnalyzeBtn')?.addEventListener('click', () => {
-        askAI('');
+    // 快捷提问芯片:data-q 为空 = 一键分析当前数据
+    document.querySelectorAll('.ai-chip').forEach(chip => {
+        chip.addEventListener('click', () => {
+            askAI(chip.dataset.q || '');
+        });
     });
 
     document.getElementById('aiSendBtn')?.addEventListener('click', () => {

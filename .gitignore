@@ -188,3 +188,4 @@ Thumbs.db
 # Skill files & frontend-design directory
 SKILL.md
 frontend-design/
+.gstack/

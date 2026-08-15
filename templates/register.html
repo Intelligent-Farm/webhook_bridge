@@ -4,13 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>智慧农业监测系统 - 注册</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=2.0.3">
 </head>
 <body class="auth-page">
     <div class="auth-container">
         <div class="auth-card">
             <div class="auth-brand">
-                <h1>🌾 智慧农业监测系统</h1>
+                <h1><svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-1.9-1.4-3.3-3.3-3.3 0 1.9 1.4 3.3 3.3 3.3z"/><path d="M12 12c0-1.9 1.4-3.3 3.3-3.3 0 1.9-1.4 3.3-3.3 3.3z"/><path d="M12 16.5c0-1.9-1.4-3.3-3.3-3.3 0 1.9 1.4 3.3 3.3 3.3z"/><path d="M12 16.5c0-1.9 1.4-3.3 3.3-3.3 0 1.9-1.4 3.3-3.3 3.3z"/></svg> 智慧农业监测系统</h1>
                 <p>智能农场全环境监测平台</p>
             </div>
             
@@ -50,7 +50,7 @@
             </div>
             
             <div class="auth-footer">
-                <p>智慧农业监测系统 v1.2.6</p>
+                <p>智慧农业监测系统 v2.0.0</p>
             </div>
         </div>
         
@@ -64,7 +64,7 @@
         window.registerUrl = "{{ url_for('auth.register') }}";
         window.dashboardUrl = "{{ url_for('views.dashboard') }}";
     </script>
-    <script src="{{ url_for('static', filename='js/utils.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/utils.js') }}?v=2.0.2"></script>
     <script src="{{ url_for('static', filename='js/register.js') }}"></script>
 </body>
 </html>

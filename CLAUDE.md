@@ -37,9 +37,13 @@ webhook_bridge/
 │   └── logger.py      # Logging setup (console + rotating file)
 ├── routes/            # Flask blueprints
 │   ├── api.py        # RESTful API endpoints
+│   ├── auth.py       # Login/register pages, captcha, AI assistant endpoint
+│   ├── middleware.py # Login whitelist + session['user_id'] protection
 │   └── views.py      # HTML view routes
 ├── templates/
-│   └── dashboard.html # Single-page dashboard UI
+│   ├── dashboard.html # Single-page dashboard UI
+│   ├── login.html    # Login page
+│   └── register.html # Register page
 ├── static/
 │   ├── css/style.css  # Dashboard styling
 │   └── js/dashboard.js # Frontend logic (Chart.js, SSE, modals)
@@ -117,5 +121,5 @@ Note: `time` column uses `to_timestamp()` conversion from Unix timestamp on inse
 - **Chart.js 4.4.0** via CDN for charts
 - **Server-Sent Events (SSE)** for real-time push
 - **Vanilla JavaScript** - no framework
-- **CSS custom properties** for theme switching (dark/light)
+- **CSS custom properties** (design tokens) for the single emerald light theme (dark-theme code removed in v2.0 restyle)
 - **ARIA attributes** for accessibility

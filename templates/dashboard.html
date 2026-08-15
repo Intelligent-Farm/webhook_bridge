@@ -8,23 +8,20 @@
     <!-- Chart.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=1.2.8">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=2.0.44">
 </head>
 
-<body>
+<body class="dashboard-page">
     <!-- Skip Link for Keyboard Navigation Accessibility -->
-    <a href="#main-content" class="skip-link">跳过导航至主监控舱</a>
-
-
+    <a href="#main-content" class="skip-link">跳过导航至主监控区</a>
 
     <div class="dashboard-container">
         <!-- LEFT SIDEBAR CONTROL PANEL -->
         <aside class="sidebar" role="complementary" aria-label="侧边主控中心">
             <div class="brand-section">
                 <h1 class="brand-title" translate="no">
-                    <span aria-hidden="true" style="color:#FFFFFF">🌾</span> 智慧农业监测系统
+                    <span class="brand-icon-box"><svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="#D1FAE5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></span><span class="brand-name">智慧农业监测系统</span>
                 </h1>
-                <div class="brand-sub">智能农场全环境监测</div>
             </div>
 
             <!-- Global Connection & Status Badge -->
@@ -36,11 +33,11 @@
                 <div class="status-details">
                     <div class="detail-row">
                         <span class="detail-label">上报状态：</span>
-                        <span class="detail-val" id="uploadStatusVal" translate="no">SSE Live</span>
+                        <span class="detail-val" id="uploadStatusVal">实时连接</span>
                     </div>
                     <div class="detail-row">
-                        <span class="detail-label">活跃设备：</span>
-                        <span class="detail-val" id="activeDevicesVal">6 传感器</span>
+                        <span class="detail-label">监测指标：</span>
+                        <span class="detail-val" id="activeDevicesVal">6 项</span>
                     </div>
                 </div>
             </div>
@@ -48,39 +45,38 @@
             <!-- Sidebar Actions HUB -->
             <div class="sidebar-actions">
                 <button class="action-btn action-primary" id="manualRefreshBtn" title="拉取数据库最新上报数据">
-                    <span aria-hidden="true">🔄</span> 一键刷新数据
+                    <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></span><span class="btn-text">刷新数据</span>
                 </button>
-                
+
                 <button class="action-btn action-secondary" id="exportAllCsvBtn" title="一键导出所有历史环境参数为 CSV">
-                    <span aria-hidden="true">📥</span> 导出所有数据
+                    <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span><span class="btn-text">导出数据</span>
                 </button>
 
                 <button class="action-btn action-secondary" id="openLogModalBtn" title="打开系统运行日志终端窗口">
-                    <span aria-hidden="true">📋</span> 查看运行日志 
-                    <span class="log-status-dot-inline" id="logStatusDotInline" aria-label="新日志提示"></span>
-                </button>
-
-                <button class="action-btn action-secondary" id="openAiModalBtn" title="打开 AI 农事助手对话框">
-                    <span aria-hidden="true">🤖</span> AI 农事助手
-                    <span class="ai-status-dot-inline" id="aiStatusDotInline" aria-label="AI连接状态"></span>
+                    <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg></span><span class="btn-text">运行日志</span>
                 </button>
             </div>
 
-            <!-- Digital等宽 Live Clock -->
-            <div class="live-clock" id="liveClock" aria-label="系统实时时钟">--:--:--</div>
+            <!-- 数字时钟 + 折叠开关(同一行,开关在右) -->
+            <div class="sidebar-bottom-row">
+                <!-- Digital Live Clock -->
+                <div class="live-clock" id="liveClock" aria-label="系统实时时钟">--:--:--</div>
+                <button class="sidebar-toggle" id="sidebarToggleBtn" title="收起侧边栏" aria-label="折叠或展开侧边栏" aria-expanded="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+                </button>
+            </div>
 
             <div class="sidebar-footer">
-                <span translate="no">智慧农业监测系统 v1.2.7</span><br>
+                <span translate="no">智慧农业监测系统 v2.1.0</span>
             </div>
         </aside>
 
         <!-- RIGHT MAIN MONITORING CONTENT -->
         <main class="main-content" id="main-content">
-            <!-- Top Summary Glance Row -->
+            <!-- 顶部主栏 -->
             <header class="main-header">
                 <div class="header-welcome">
                     <h2>实时状态分析</h2>
-                    <p>展示从 STM32 节点通过 Lora / NB-IoT 物理层上传的各项土壤与空气环境因子</p>
                 </div>
                 <div class="summary-glance-row">
                     <div class="glance-pill">
@@ -89,50 +85,26 @@
                     </div>
                     <div class="glance-pill">
                         <span class="pill-label">系统健康度</span>
-                        <span class="pill-val val-green">100%</span>
+                        <span class="pill-val val-green" id="glanceHealthPill">--</span>
                     </div>
                     <div class="glance-pill">
-                        <span class="pill-label">终端异常数</span>
+                        <span class="pill-label">传感器异常</span>
                         <span class="pill-val" id="glanceErrorCount">0 条</span>
                     </div>
                     <div class="glance-pill">
                         <span class="pill-label">上报频率</span>
-                        <span class="pill-val">~5.0s</span>
+                        <span class="pill-val" id="glanceFreqPill">--</span>
                     </div>
                     <button id="logoutBtn" class="logout-btn" title="退出登录">
-                        <span aria-hidden="true">📤</span> 退出登录
-                    </button>
-                    <!-- Premium Dynamic Theme Toggle -->
-                    <button id="themeToggleBtn" class="theme-toggle-btn" aria-label="切换浅色与深色主题" title="切换浅色与深色主题">
-                        <svg class="theme-toggle-svg" width="20" height="20" viewBox="0 0 24 24" fill="none"
-                            stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                            <mask id="theme-mask">
-                                <rect x="0" y="0" width="24" height="24" fill="white" />
-                                <circle cx="24" cy="0" r="6" fill="black" class="mask-circle" />
-                            </mask>
-                            <!-- Sun rays -->
-                            <g class="sun-beams" stroke="currentColor">
-                                <line x1="12" y1="1" x2="12" y2="3" />
-                                <line x1="12" y1="21" x2="12" y2="23" />
-                                <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
-                                <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
-                                <line x1="1" y1="12" x2="3" y2="12" />
-                                <line x1="21" y1="12" x2="23" y2="12" />
-                                <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
-                                <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
-                            </g>
-                            <!-- Center Sun circle or Moon crescent -->
-                            <circle cx="12" cy="12" r="5" fill="currentColor" class="sun-center"
-                                mask="url(#theme-mask)" />
-                        </svg>
+                        <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></span> 退出登录
                     </button>
                     <button id="settingsBtn" class="settings-btn" title="用户设置">
-                        <span aria-hidden="true">⚙️</span> 设置
+                        <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span> 设置
                     </button>
                 </div>
             </header>
 
-            <!-- Cards Grid (OLED Neon Glassmorphism) -->
+            <!-- Cards Grid -->
             <div class="grid" role="region" aria-label="传感器监控卡片区">
                 <!-- pH Card -->
                 <section class="card" data-type="ph" id="phCard" role="button" tabindex="0"
@@ -406,12 +378,6 @@
                 </section>
             </div>
 
-
-
-            <!-- Bottom Footer Area -->
-            <footer class="main-footer-area">
-                <p>🌿 智能农场监控系统 · 每 5.0 秒拉取物理层最新数据并进行本地化校正 | 点击任意传感器查看趋势图</p>
-            </footer>
         </main>
     </div>
 
@@ -420,12 +386,12 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h2>
-                    <span id="modalIcon" aria-hidden="true">📊</span>
+                    <span id="modalIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></span>
                     <span id="modalTitle">历史趋势分析</span>
                 </h2>
                 <div class="modal-header-actions">
                     <button class="export-btn" id="exportCsvBtn" title="导出所选指标的 CSV 数据">
-                        <span aria-hidden="true">📥</span> 导出所选指标
+                        <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span> 导出所选指标
                     </button>
                     <button class="close-btn" id="closeModalBtn" title="关闭窗口" aria-label="关闭窗口">&times;</button>
                 </div>
@@ -508,23 +474,23 @@
         <div class="modal-content log-modal-content">
             <div class="modal-header">
                 <h2>
-                    <span id="logModalIcon" aria-hidden="true">📋</span>
-                    <span id="logModalTitle">系统运行日志控制台 (System Console)</span>
+                    <span id="logModalIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg></span>
+                    <span id="logModalTitle">系统运行日志</span>
                 </h2>
                 <div class="modal-header-actions">
                     <label for="logLevelFilter" class="sr-only">过滤日志级别</label>
                     <select id="logLevelFilter" class="log-select">
                         <option value="all">所有日志级别</option>
-                        <option value="info">🟢 数据监控</option>
-                        <option value="warn">🟡 系统警告</option>
-                        <option value="error">🔴 异常告警</option>
+                        <option value="info">数据监控</option>
+                        <option value="warn">系统警告</option>
+                        <option value="error">异常告警</option>
                     </select>
                     <span class="log-count-display" id="logCount">共 0 条日志</span>
                     <button class="log-btn" id="exportLogBtn" title="无损导出终端日志流">
-                        <span aria-hidden="true">📥</span> 导出日志
+                        <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span> 导出日志
                     </button>
                     <button class="log-btn log-btn-danger" id="clearLogBtn" title="清空终端视图">
-                        <span aria-hidden="true">🗑️</span> 清空
+                        <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg></span> 清空
                     </button>
                     <button class="close-btn" id="closeLogModalBtn" title="关闭窗口" aria-label="关闭窗口">&times;</button>
                 </div>
@@ -534,49 +500,7 @@
                 <div class="log-terminal" id="logTerminal" role="log" aria-live="polite">
                     <div class="log-entry log-info">
                         <span class="log-time" aria-label="日志时间">[系统连接]</span>
-                        <span class="log-msg" translate="no">System live shell initialized. Listening to SSE
-                            streams…</span>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- AI Assistant Modal -->
-    <div id="aiModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="aiModalTitle">
-        <div class="modal-content log-modal-content ai-modal-content">
-            <div class="modal-header">
-                <h2>
-                    <span id="aiModalIcon" aria-hidden="true">🤖</span>
-                    <span id="aiModalTitle">AI 农事助手</span>
-                </h2>
-                <div class="modal-header-actions">
-                    <span class="ai-modal-status" id="aiStatus">
-                        <span class="ai-status-dot" id="aiStatusDot"></span>
-                        <span class="ai-status-text" id="aiStatusText">检查中...</span>
-                    </span>
-                    <button class="close-btn" id="closeAiModalBtn" title="关闭窗口" aria-label="关闭窗口">&times;</button>
-                </div>
-            </div>
-
-            <div class="modal-body ai-modal-body">
-                <div class="ai-chat-area-modal" id="aiChatArea" aria-live="polite">
-                    <div class="ai-message ai-system">
-                        <div class="ai-message-content">
-                            <p>您好！我是您的 AI 农事助手。点击下方「📊 一键分析」获取当前环境数据智能分析建议，或直接输入您的问题进行咨询。</p>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="ai-input-area-modal">
-                    <button class="ai-quick-btn" id="aiQuickAnalyzeBtn" title="一键分析当前数据">
-                        <span aria-hidden="true">📊</span> 一键分析
-                    </button>
-                    <div class="ai-input-row">
-                        <textarea id="aiInput" placeholder="输入您的问题，如：需要浇水吗？" rows="2"></textarea>
-                        <button class="ai-send-btn" id="aiSendBtn" title="发送咨询">
-                            <span aria-hidden="true">➤</span> 咨询
-                        </button>
+                        <span class="log-msg">监控界面已启动，正在等待传感器数据…</span>
                     </div>
                 </div>
             </div>
@@ -588,7 +512,7 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h2>
-                    <span id="settingsModalIcon" aria-hidden="true">⚙️</span>
+                    <span id="settingsModalIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
                     <span id="settingsModalTitle">用户设置</span>
                 </h2>
                 <div class="modal-header-actions">
@@ -598,8 +522,8 @@
 
             <div class="modal-body">
                 <div class="settings-tabs">
-                    <button class="tab-btn active" data-tab="profile">👤 用户信息</button>
-                    <button class="tab-btn" data-tab="password">🔐 修改密码</button>
+                    <button class="tab-btn active" data-tab="profile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>用户信息</button>
+                    <button class="tab-btn" data-tab="password"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>修改密码</button>
                 </div>
 
                 <div class="settings-content">
@@ -639,6 +563,52 @@
         </div>
     </div>
 
+    <!-- AI Floating Ball -->
+    <button id="aiFab" class="ai-fab" title="AI 农事助手" aria-label="打开 AI 农事助手">
+        <span class="ai-fab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/><line x1="8" y1="16" x2="8" y2="16.01"/><line x1="16" y1="16" x2="16" y2="16.01"/></svg></span>
+        <span class="ai-fab-text">AI 助手</span>
+        <span class="ai-fab-dot" id="aiStatusDot" aria-label="AI连接状态"></span>
+    </button>
+
+    <!-- AI Assistant Floating Panel -->
+    <div id="aiPanel" class="ai-panel" role="dialog" aria-label="AI 农事助手" style="display: none;">
+        <div class="ai-drag-bar" id="aiDragBar" title="按住拖动面板"></div>
+        <div class="ai-panel-header">
+            <div class="ai-panel-title">
+                <span class="ai-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/><line x1="8" y1="16" x2="8" y2="16.01"/><line x1="16" y1="16" x2="16" y2="16.01"/></svg></span>
+                <div>
+                    <div class="ai-panel-title-text">AI 农事助手</div>
+                    <div class="ai-panel-subtitle">
+                        <span id="aiStatusText">检查中...</span>
+                    </div>
+                </div>
+            </div>
+            <button class="ai-close-btn" id="closeAiPanelBtn" title="关闭 AI 助手" aria-label="关闭 AI 助手">&times;</button>
+        </div>
+        <div class="ai-chip-row">
+            <button class="ai-chip" data-q="" title="一键分析当前环境数据"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>一键分析</button>
+            <button class="ai-chip" data-q="现在适合浇水吗？" title="快速提问"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22a7 7 0 0 0 7-7c0-4.3-7-13-7-13S5 10.7 5 15a7 7 0 0 0 7 7z"/></svg>适合浇水吗</button>
+            <button class="ai-chip" data-q="请排查当前各项环境指标中存在的告警风险" title="快速提问"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>排查告警</button>
+        </div>
+        <div class="ai-msgs" id="aiChatArea" aria-live="polite">
+            <div class="ai-message ai-system">
+                <div class="ai-message-content">
+                    <p>您好！我是您的 AI 农事助手。点击「一键分析」获取当前环境数据智能分析建议，或直接输入您的问题进行咨询。</p>
+                </div>
+            </div>
+        </div>
+        <div class="ai-input-row">
+            <textarea id="aiInput" placeholder="输入您的问题，如：需要浇水吗？" rows="1"></textarea>
+            <button class="ai-send-btn" id="aiSendBtn" title="发送咨询" aria-label="发送咨询">
+                <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></span>
+            </button>
+        </div>
+        <span class="ai-rs ai-rs-tl" data-dir="tl" title="拖动缩放"></span>
+        <span class="ai-rs ai-rs-tr" data-dir="tr" title="拖动缩放"></span>
+        <span class="ai-rs ai-rs-bl" data-dir="bl" title="拖动缩放"></span>
+        <span class="ai-rs ai-rs-br" data-dir="br" title="拖动缩放"></span>
+    </div>
+
     <!-- Live Toast Area -->
     <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
@@ -662,7 +632,7 @@
         });
     </script>
 
-    <script src="{{ url_for('static', filename='js/dashboard.js') }}?v=1.2.8"></script>
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}?v=2.0.8"></script>
 </body>
 
 </html>
