@@ -223,7 +223,7 @@ select {
     color: var(--ink-700);
 }
 
-/* ── 10. Toast(浅色翡翠胶囊:白底 + 浅绿边框,融入浅色主题) ──────────── */
+/* ── 6. Toast(原 §10;登录/注册与仪表盘两页共用) ── */
 .toast-container {
     position: fixed;
     top: 20px;
@@ -315,7 +315,13 @@ select {
 .toast-warning .toast-icon { color: var(--amber-600); }
 .toast-alert   .toast-icon { color: var(--red-600); }
 
-/* ── 7. 滚动条(通用;.log-terminal 深色覆盖在 dashboard.css) ── */
+/* 移动端:Toast 全宽(原 §17;Toast 为两页共用组件,响应式规则须随组件留 base.css) */
+@media (max-width: 768px) {
+    .toast-container { top: 10px; right: 10px; left: 10px; }
+    .toast { max-width: 100%; min-width: 0; width: 100%; }
+}
+
+/* ── 7. 滚动条(原 §16;.log-terminal 深色覆盖在 dashboard.css) ── */
 
 *::-webkit-scrollbar { width: 8px; height: 8px; }
 *::-webkit-scrollbar-track { background: transparent; }

@@ -1660,9 +1660,6 @@ body.ai-resizing, body.ai-resizing #aiPanel { cursor: grabbing !important; }
     }
     .ai-fab { right: 12px; bottom: 14px; }
 
-    .toast-container { top: 10px; right: 10px; left: 10px; }
-    .toast { max-width: 100%; min-width: 0; width: 100%; }
-
 }
 /* ── 18. 扁平按钮图标(全站统一,与卡片传感器图标同语言) ─────────────── */
 .btn-icon { width: 17px; height: 17px; flex-shrink: 0; }

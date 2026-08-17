@@ -184,7 +184,7 @@ Note: `sensor_data.time` uses `to_timestamp()` conversion from Unix timestamp on
 - **Server-Sent Events (SSE)** for real-time push
 - **Vanilla JavaScript** - no framework, no build step; **native ES Modules** (`<script type="module">` + import/export, ~16 个模块文件)
 - **CSS custom properties** (design tokens) for the single emerald light theme (dark-theme code removed in v2.0 restyle)；样式拆分为 base/auth/dashboard 三文件，级联契约：base.css 必须先于页面文件加载，配色一律 `var()` 引用 base.css `:root` 令牌
-- **SVG sprite icons** (`static/img/icons.svg`) via `<use>`; static assets carry `?v=` cache-busting query params (统一 v=2.2.0)
+- **SVG sprite icons** (`static/img/icons.svg`) via `<use>`; static assets carry `?v=` cache-busting query params (CSS v=2.3.0 / icons.svg v=1.0.0)
 - **ARIA attributes** for accessibility; UI state (AI panel position/size, sidebar collapsed, client-side log history) persisted in localStorage
 - 页面级配置(图标雪碧图路径、表单/登出 URL、传感器阈值 RANGES)由模板内联 `<script>` 经 `url_for` 注入 `window.*`，JS 模块读取
 
