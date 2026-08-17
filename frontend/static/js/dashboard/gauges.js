@@ -71,7 +71,8 @@ function getMinMax(r) {
 }
 
 // 卡片 range-hint 由 window.RANGES 渲染,格式统一为 `适宜 {min}~{max}{unit}`
-function formatRangeValue(v) {
+function formatRangeValue(v, unit) {
+    if (unit === '') return v.toFixed(1); // pH 无单位,保留一位小数(6.0/7.5)
     return Number.isInteger(v) ? String(v) : v.toFixed(1);
 }
 function populateRangeHints() {
@@ -80,7 +81,7 @@ function populateRangeHints() {
         if (!r) return;
         const [lo, hi] = getMinMax(r);
         if (lo === null || hi === null) return;
-        el.textContent = `适宜 ${formatRangeValue(lo)}~${formatRangeValue(hi)}${r.unit}`;
+        el.textContent = `适宜 ${formatRangeValue(lo, r.unit)}~${formatRangeValue(hi, r.unit)}${r.unit}`;
     });
 }
 populateRangeHints();

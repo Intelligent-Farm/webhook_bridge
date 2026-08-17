@@ -132,7 +132,7 @@ function getStatusDetails(value, metric) {
 ```
 
 边界语义与原 switch 逐字一致：band 上限是否含边界由 `inclusive` 字段控制（缺省 true 含边界），good 以下两档（alert/warning 低位）标记 `inclusive: False` 即上限不含边界——如 temp=18.0 落 good（原 `value < 18` 跳过 warning 档）、temp=28.0 落 good（原 `value <= 28`）。`updateUI` 内 `updateMetricUI` 调用全部改传后端键；`previousStates` 状态记忆表、toast 里的 `metricChinese` 本地表的键同步改为后端字段名，其中 `metricChinese` 表直接删除、改读 `RANGES[metric].name`（顺带把 "CO2 浓度" 统一为后端写法 "CO₂浓度"）。
-- **range-hint 渲染**：dashboard.html 的 6 个 `<span class="range-hint">` 加 `data-metric="ph"` 等属性、内容清空；`gauges.js` 初始化时从 `window.RANGES` 填充，格式统一为 `适宜 {min}~{max}{unit}`（整数不显示小数位；如 "适宜 400~800ppm"、"适宜 6.0~7.5"）。注意两处数值变化：soil「适宜 30%~70%」→「适宜 40~70%」、light「适宜 2000~10000 lux」→「适宜 3000~10000lux」——原 hint 硬编码的是后端值，统一后以前端值为准，属预期修正。
+- **range-hint 渲染**：dashboard.html 的 6 个 `<span class="range-hint">` 加 `data-metric="ph"` 等属性、内容清空；`gauges.js` 初始化时从 `window.RANGES` 填充，格式统一为 `适宜 {min}~{max}{unit}`（整数不显示小数位；pH 无单位例外保留一位小数，如 "适宜 6.0~7.5"；其余如 "适宜 400~800ppm"）。注意两处数值变化：soil「适宜 30%~70%」→「适宜 40~70%」、light「适宜 2000~10000 lux」→「适宜 3000~10000lux」——原 hint 硬编码的是后端值，统一后以前端值为准，属预期修正。
 - **仪表盘填充比例（`percentValue`）不动**：这是 UI 几何刻度（如 ph/14、co2/2000、light/15000），不是阈值，留在 gauges.js，不进 RANGES。
 - **其余模块零改动**：sse.js / stats.js / chart.js / ai-chat.js 等不涉及阈值。
 
