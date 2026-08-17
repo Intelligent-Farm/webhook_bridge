@@ -1,0 +1,158 @@
+/* ==========================================================================
+   智慧农业监测系统 · 翡翠绿浅色视觉 · auth.css(2026-08-18 拆分)
+   登录/注册页专属样式(原 §14 + 认证专属覆盖)。链接顺序契约:base.css → auth.css。
+   依赖 base.css:设计令牌、基础重置、全局表单控件、.form-group、modalIn 关键帧、Toast、滚动条。
+   配色:一律 var(--token) 引用 base.css :root 令牌,禁止硬编码颜色。
+   ========================================================================== */
+
+/* ── 14. 登录 / 注册页 ───────────────────────────────────────────────── */
+body.auth-page { display: block; }
+
+.auth-container {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 32px 16px;
+    position: relative;
+    overflow: hidden;
+}
+
+.auth-card {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    max-width: 430px;
+    background: #FFFFFF;
+    border: 1px solid var(--card-border);
+    border-radius: 24px;
+    box-shadow: var(--shadow-modal);
+    padding: 36px 34px 22px;
+    animation: modalIn 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-brand {
+    text-align: center;
+    margin-bottom: 26px;
+}
+
+.auth-brand h1 {
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: 0.3px;
+    background: var(--gradient-brand);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+    margin-bottom: 5px;
+}
+
+.auth-brand p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--ink-500);
+}
+
+.auth-form h2 {
+    font-size: 17px;
+    font-weight: 700;
+    margin-bottom: 20px;
+    color: var(--ink-900);
+}
+
+.captcha-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.captcha-row input { flex: 1; min-width: 0; }
+
+#captchaImage {
+    height: 42px;
+    border-radius: 10px;
+    border: 1px solid var(--card-border);
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.captcha-refresh {
+    width: 42px;
+    height: 42px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #FFFFFF;
+    border: 1px solid var(--card-border);
+    border-radius: 10px;
+    color: var(--emerald-700);
+    font-size: 19px;
+    transition: all 0.2s ease;
+    flex-shrink: 0;
+}
+.captcha-refresh:hover { background: var(--emerald-50); border-color: var(--emerald-300); }
+
+.auth-btn {
+    width: 100%;
+    padding: 12px;
+    margin-top: 6px;
+    background: var(--gradient-brand-soft);
+    color: #FFFFFF;
+    border: none;
+    border-radius: 12px;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 4px;
+    box-shadow: 0 8px 20px color-mix(in srgb, var(--emerald-700) 30%, transparent);
+    transition: all 0.2s ease;
+}
+.auth-btn:hover { filter: brightness(1.08); box-shadow: 0 10px 26px color-mix(in srgb, var(--emerald-700) 38%, transparent); }
+.auth-btn:active { transform: translateY(1px); }
+.auth-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.auth-links {
+    margin-top: 18px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--ink-500);
+}
+.auth-links a {
+    color: var(--emerald-600);
+    font-weight: 700;
+    text-decoration: none;
+    margin-left: 4px;
+}
+.auth-links a:hover { text-decoration: underline; }
+
+.auth-footer {
+    margin-top: 24px;
+    padding-top: 16px;
+    border-top: 1px solid var(--card-border);
+    text-align: center;
+}
+.auth-footer p {
+    margin: 0;
+    font-size: 11.5px;
+    color: var(--ink-500);
+}
+
+.auth-bg-decoration {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background-image:
+        radial-gradient(640px 380px at 82% -8%, color-mix(in srgb, var(--emerald-500) 12%, transparent), transparent 62%),
+        radial-gradient(560px 360px at 8% 106%, color-mix(in srgb, var(--decor-green) 10%, transparent), transparent 62%);
+}
+
+/* ── 认证品牌图标尺寸(原 §18,仅认证页使用) ── */
+
+.auth-brand h1 svg { width: 26px; height: 26px; flex-shrink: 0; vertical-align: -5px; }
+
+/* 移动端(原 §17):认证卡片收紧内边距 */
+@media (max-width: 768px) {
+    .auth-card { padding: 28px 22px 18px; }
+}
