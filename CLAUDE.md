@@ -53,7 +53,9 @@ webhook_bridge/
 ├── frontend/                    # 前端（仍由 Flask 渲染与服务，原生 ES Modules）
 │   ├── templates/           # dashboard.html, login.html, register.html
 │   └── static/
-│       ├── css/style.css    # Single emerald light theme (CSS custom properties)
+│       ├── css/base.css      # 全站共享：字体/令牌/重置/全局表单控件/modalIn/.form-group/Toast/滚动条
+│       ├── css/auth.css      # 登录/注册页专属（原 §14 + 认证覆盖）
+│       └── css/dashboard.css # 仪表盘专属（原 §3–§19 其余部分；须晚于 base.css 加载）
 │       ├── js/              # 原生 ES Modules(无构建步骤),入口经 <script type="module">
 │       │   ├── utils/       #   icons.js(雪碧图)/toast.js(唯一 showToast)/api.js(API 路径集中)
 │       │   ├── auth/        #   login.js / register.js / captcha.js(登录注册页)
@@ -181,11 +183,8 @@ Note: `sensor_data.time` uses `to_timestamp()` conversion from Unix timestamp on
 - **Chart.js 4.4.0** and **marked.js** via CDN (dashboard.html)
 - **Server-Sent Events (SSE)** for real-time push
 - **Vanilla JavaScript** - no framework, no build step; **native ES Modules** (`<script type="module">` + import/export, ~16 个模块文件)
-- **CSS custom properties** (design tokens) for the single emerald light theme (dark-theme code removed in v2.0 restyle)
+- **CSS custom properties** (design tokens) for the single emerald light theme (dark-theme code removed in v2.0 restyle)；样式拆分为 base/auth/dashboard 三文件，级联契约：base.css 必须先于页面文件加载，配色一律 `var()` 引用 base.css `:root` 令牌
 - **SVG sprite icons** (`static/img/icons.svg`) via `<use>`; static assets carry `?v=` cache-busting query params (统一 v=2.2.0)
 - **ARIA attributes** for accessibility; UI state (AI panel position/size, sidebar collapsed, client-side log history) persisted in localStorage
 - 页面级配置(图标雪碧图路径、表单/登出 URL、传感器阈值 RANGES)由模板内联 `<script>` 经 `url_for` 注入 `window.*`，JS 模块读取
 
-### 后续优化（未实施）
-
-- **CSS 拆分评估**：`style.css` 仍为单文件（2114 行、19 个分节）。可评估按页面/组件拆分的收益与级联顺序风险。
