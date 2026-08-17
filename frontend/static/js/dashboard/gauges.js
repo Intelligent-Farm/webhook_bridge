@@ -1,4 +1,7 @@
 // ---------- 传感器仪表盘:DOM 绑定 / 区间判定 / UI 数值绘制 ----------
+// 阈值与文案的唯一数据源是后端注入的 window.RANGES(见 backend/core/ranges.py),
+// 本文件不再维护任何阈值副本。边界语义与原 switch 逐字等价:
+// good 以下两档上限不含边界(inclusive:false → <),good 及以上含边界(<=)。
 import { showToast } from '../utils/toast.js';
 import { addLog } from './logs.js';
 
@@ -24,10 +27,10 @@ const lightStatus = document.getElementById('lightStatus');
 const tempStatus = document.getElementById('tempStatus');
 const airHumStatus = document.getElementById('airHumStatus');
 
-// 状态标记防高频刷屏
+// 状态标记防高频刷屏(键统一为后端字段名)
 const previousStates = {
-    ph: 'good', co2: 'good', soilMoisture: 'good',
-    light: 'good', airTemp: 'good', airHum: 'good'
+    ph: 'good', co2: 'good', soil_humi: 'good',
+    light: 'good', temp: 'good', air_humi: 'good'
 };
 
 // 传感器数值跳跃脉冲微动效
@@ -48,57 +51,39 @@ export function pulseAllMetrics() {
     triggerHeartbeatPulse(airHumValueEl);
 }
 
-// 分析传感器区间状态
+// 分析传感器区间状态(数据驱动:遍历 window.RANGES 的 band 表)
 function getStatusDetails(value, metric) {
-    let state = 'good';
-    let text = '';
-
-    switch (metric) {
-        case 'airTemp':
-            if (value < 10) { state = 'alert'; text = '低温 · 防寒冻'; }
-            else if (value < 18) { state = 'warning'; text = '偏凉 · 注意保温'; }
-            else if (value <= 28) { state = 'good'; text = '舒适 · 生长旺盛'; }
-            else if (value <= 35) { state = 'warning'; text = '偏热 · 适当通风'; }
-            else { state = 'alert'; text = '高温 · 防热害'; }
-            break;
-        case 'airHum':
-            if (value < 30) { state = 'alert'; text = '干燥 · 增湿'; }
-            else if (value < 45) { state = 'warning'; text = '偏干 · 注意'; }
-            else if (value <= 75) { state = 'good'; text = '适宜 · 健康'; }
-            else if (value <= 85) { state = 'warning'; text = '偏湿 · 注意排湿'; }
-            else { state = 'alert'; text = '过湿 · 防病害'; }
-            break;
-        case 'soilMoisture':
-            if (value < 30) { state = 'alert'; text = '干旱 · 立即灌溉'; }
-            else if (value < 40) { state = 'warning'; text = '偏干 · 准备灌溉'; }
-            else if (value <= 70) { state = 'good'; text = '适宜 · 墒情良好'; }
-            else if (value <= 80) { state = 'warning'; text = '偏湿 · 注意'; }
-            else { state = 'alert'; text = '过湿 · 排水防涝'; }
-            break;
-        case 'light':
-            if (value < 2000) { state = 'alert'; text = '光照极低 · 补光'; }
-            else if (value < 3000) { state = 'warning'; text = '光照不足 · 补光'; }
-            else if (value <= 10000) { state = 'good'; text = '光强适宜 · 健康'; }
-            else if (value <= 12000) { state = 'warning'; text = '偏强 · 注意'; }
-            else { state = 'alert'; text = '光强过强 · 遮阴'; }
-            break;
-        case 'co2':
-            if (value < 300) { state = 'alert'; text = '浓度极低 · 光合停滞'; }
-            else if (value < 400) { state = 'warning'; text = '偏低 · 光合减弱'; }
-            else if (value <= 800) { state = 'good'; text = '正常 · 生长佳'; }
-            else if (value <= 1000) { state = 'warning'; text = '偏高 · 注意'; }
-            else { state = 'alert'; text = '过高 · 注意通风'; }
-            break;
-        case 'ph':
-            if (value < 5.5) { state = 'alert'; text = '极酸 · 需改良'; }
-            else if (value < 6.0) { state = 'warning'; text = '偏酸性 · 注意调节'; }
-            else if (value <= 7.5) { state = 'good'; text = '中性 · 适宜'; }
-            else if (value <= 8.0) { state = 'warning'; text = '偏碱性 · 注意调节'; }
-            else { state = 'alert'; text = '极碱 · 需改良'; }
-            break;
+    const r = window.RANGES && window.RANGES[metric];
+    if (!r || value === null || value === undefined) return { state: 'good', text: '' };
+    for (const band of r.bands) {
+        if (band.max === null) return { state: band.state, text: band.text };
+        if (value < band.max || (band.inclusive !== false && value === band.max)) {
+            return { state: band.state, text: band.text };
+        }
     }
-    return { state, text };
+    return { state: 'good', text: '' };
 }
+
+// 由 good band 推导适宜区间(与后端 core/ranges.py get_min_max 同构)
+function getMinMax(r) {
+    const idx = r.bands.findIndex(b => b.state === 'good');
+    return [idx > 0 ? r.bands[idx - 1].max : null, r.bands[idx].max];
+}
+
+// 卡片 range-hint 由 window.RANGES 渲染,格式统一为 `适宜 {min}~{max}{unit}`
+function formatRangeValue(v) {
+    return Number.isInteger(v) ? String(v) : v.toFixed(1);
+}
+function populateRangeHints() {
+    document.querySelectorAll('.range-hint[data-metric]').forEach(el => {
+        const r = window.RANGES && window.RANGES[el.dataset.metric];
+        if (!r) return;
+        const [lo, hi] = getMinMax(r);
+        if (lo === null || hi === null) return;
+        el.textContent = `适宜 ${formatRangeValue(lo)}~${formatRangeValue(hi)}${r.unit}`;
+    });
+}
+populateRangeHints();
 
 // UI 数值绘制更新器
 function updateMetricUI(metricName, value, valElem, fillElem, statusElem, percentValue, formatFn) {
@@ -136,10 +121,8 @@ function updateMetricUI(metricName, value, valElem, fillElem, statusElem, percen
 
     const oldState = previousStates[metricName];
     if (newState !== oldState) {
-        const metricChinese = {
-            'airTemp': '空气温度', 'airHum': '空气湿度', 'soilMoisture': '土壤湿度',
-            'light': '光照强度', 'co2': 'CO2 浓度', 'ph': '土壤 pH 值'
-        }[metricName] || metricName;
+        const r = window.RANGES && window.RANGES[metricName];
+        const metricChinese = (r && r.name) || metricName;
 
         if (newState === 'alert' && oldState !== 'alert') {
             showToast(`${metricChinese} 异常警报!`, `当前监测值 ${value}，${details.text.split('·')[0].trim()}！`, 'alert');
@@ -160,8 +143,8 @@ export function updateUI(data) {
 
     updateMetricUI('ph', ph, pHValueEl, pHFill, pHStatus, ph !== undefined ? (ph / 14) * 100 : 0, v => v.toFixed(1));
     updateMetricUI('co2', co2, co2ValueEl, co2Fill, co2Status, co2 !== undefined ? (co2 / 2000) * 100 : 0, v => Math.round(v));
-    updateMetricUI('soilMoisture', soilMoisture, moistureValueEl, moistureFill, moistureStatus, soilMoisture !== undefined ? soilMoisture : 0, v => v.toFixed(1));
+    updateMetricUI('soil_humi', soilMoisture, moistureValueEl, moistureFill, moistureStatus, soilMoisture !== undefined ? soilMoisture : 0, v => v.toFixed(1));
     updateMetricUI('light', light, lightValueEl, lightFill, lightStatus, light !== undefined ? (light / 15000) * 100 : 0, v => v.toFixed(1));
-    updateMetricUI('airTemp', airTemp, airTempValueEl, tempFill, tempStatus, airTemp !== undefined ? ((airTemp + 10) / 55) * 100 : 0, v => v.toFixed(1));
-    updateMetricUI('airHum', airHum, airHumValueEl, airHumFill, airHumStatus, airHum !== undefined ? airHum : 0, v => v.toFixed(1));
+    updateMetricUI('temp', airTemp, airTempValueEl, tempFill, tempStatus, airTemp !== undefined ? ((airTemp + 10) / 55) * 100 : 0, v => v.toFixed(1));
+    updateMetricUI('air_humi', airHum, airHumValueEl, airHumFill, airHumStatus, airHum !== undefined ? airHum : 0, v => v.toFixed(1));
 }

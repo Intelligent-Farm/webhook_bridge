@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>智慧农业监测系统 - 登录</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=2.1.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=2.2.0">
 </head>
 <body class="auth-page">
     <div class="auth-container">
@@ -60,6 +60,6 @@
         window.loginUrl = "{{ url_for('auth.login') }}";
         window.dashboardUrl = "{{ url_for('views.dashboard') }}";
     </script>
-    <script type="module" src="{{ url_for('static', filename='js/auth/login.js') }}?v=2.1.0"></script>
+    <script type="module" src="{{ url_for('static', filename='js/auth/login.js') }}?v=2.2.0"></script>
 </body>
 </html>

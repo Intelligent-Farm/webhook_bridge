@@ -8,7 +8,7 @@
     <!-- Chart.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=2.1.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=2.2.0">
 </head>
 
 <body class="dashboard-page">
@@ -150,7 +150,7 @@
 
                     <div class="status-row">
                         <span class="status-badge" id="pHStatus">--</span>
-                        <span class="range-hint">适宜 6.0~7.5</span>
+                        <span class="range-hint" data-metric="ph"></span>
                     </div>
                     <div class="daily-stats">
                         <div class="stat-pill"><span class="stat-label">24h均</span><span class="stat-val"
@@ -192,7 +192,7 @@
 
                     <div class="status-row">
                         <span class="status-badge" id="co2Status">--</span>
-                        <span class="range-hint">适宜 400~800ppm</span>
+                        <span class="range-hint" data-metric="co2"></span>
                     </div>
                     <div class="daily-stats">
                         <div class="stat-pill"><span class="stat-label">24h均</span><span class="stat-val"
@@ -235,7 +235,7 @@
 
                     <div class="status-row">
                         <span class="status-badge" id="moistureStatus">--</span>
-                        <span class="range-hint">适宜 30%~70%</span>
+                        <span class="range-hint" data-metric="soil_humi"></span>
                     </div>
                     <div class="daily-stats">
                         <div class="stat-pill"><span class="stat-label">24h均</span><span class="stat-val"
@@ -285,7 +285,7 @@
 
                     <div class="status-row">
                         <span class="status-badge" id="lightStatus">--</span>
-                        <span class="range-hint">适宜 2000~10000 lux</span>
+                        <span class="range-hint" data-metric="light"></span>
                     </div>
                     <div class="daily-stats">
                         <div class="stat-pill"><span class="stat-label">24h均</span><span class="stat-val"
@@ -331,7 +331,7 @@
 
                     <div class="status-row">
                         <span class="status-badge" id="tempStatus">--</span>
-                        <span class="range-hint">适宜 18~28°C</span>
+                        <span class="range-hint" data-metric="temp"></span>
                     </div>
                     <div class="daily-stats">
                         <div class="stat-pill"><span class="stat-label">24h均</span><span class="stat-val"
@@ -375,7 +375,7 @@
 
                     <div class="status-row">
                         <span class="status-badge" id="airHumStatus">--</span>
-                        <span class="range-hint">适宜 45%~75%</span>
+                        <span class="range-hint" data-metric="air_humi"></span>
                     </div>
                     <div class="daily-stats">
                         <div class="stat-pill"><span class="stat-label">24h均</span><span class="stat-val"
@@ -629,7 +629,7 @@
         window.RANGES = {{ ranges | tojson }};
     </script>
 
-    <script type="module" src="{{ url_for('static', filename='js/dashboard/main.js') }}?v=2.1.0"></script>
+    <script type="module" src="{{ url_for('static', filename='js/dashboard/main.js') }}?v=2.2.0"></script>
 </body>
 
 </html>
