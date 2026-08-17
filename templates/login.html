@@ -10,7 +10,7 @@
     <div class="auth-container">
         <div class="auth-card">
             <div class="auth-brand">
-                <h1><svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-1.9-1.4-3.3-3.3-3.3 0 1.9 1.4 3.3 3.3 3.3z"/><path d="M12 12c0-1.9 1.4-3.3 3.3-3.3 0 1.9-1.4 3.3-3.3 3.3z"/><path d="M12 16.5c0-1.9-1.4-3.3-3.3-3.3 0 1.9 1.4 3.3 3.3 3.3z"/><path d="M12 16.5c0-1.9 1.4-3.3 3.3-3.3 0 1.9-1.4 3.3-3.3 3.3z"/></svg> 智慧农业监测系统</h1>
+                <h1><svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-sprout"/></svg> 智慧农业监测系统</h1>
                 <p>智能农场全环境监测平台</p>
             </div>
             
@@ -55,6 +55,7 @@
     <div id="toastContainer" class="toast-container"></div>
     
     <script>
+        window.ICON_SPRITE = "{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0";
         window.captchaUrl = "{{ url_for('auth.captcha') }}";
         window.loginUrl = "{{ url_for('auth.login') }}";
         window.dashboardUrl = "{{ url_for('views.dashboard') }}";

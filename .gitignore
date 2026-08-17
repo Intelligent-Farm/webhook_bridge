@@ -189,3 +189,6 @@ Thumbs.db
 SKILL.md
 frontend-design/
 .gstack/
+
+# Claude Code 本地会话配置
+.claude/

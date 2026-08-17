@@ -4,24 +4,28 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Webhook bridge for the agricultural monitoring system - the upper-computer (上位机) code. Receives sensor data via MQTT webhook from EMQX, stores it in PostgreSQL, and serves a real-time dashboard with SSE push updates.
+Webhook bridge for the smart farm monitoring system (智慧农业监测系统) - the upper-computer (上位机) backend. Receives sensor data via MQTT webhook from EMQX, stores it in PostgreSQL, and serves a real-time dashboard with SSE push updates. Also provides user authentication and an AI farming-assistant chat panel backed by an external LLM API.
 
 ## Build and Run
 
-**Run the Flask app:**
+**Run the Flask app** (listens on 0.0.0.0:5000, debug off):
 ```bash
 python app.py
 ```
 
-**Test with MQTT mock data:**
+**Test with MQTT mock data** (publishes random sensor data to EMQX topic `farm/sensor/collect` every 5s):
 ```bash
 python test_mqtt.py
 ```
 
+Install dependencies: `pip install -r requirements.txt` (project includes a local `venv/`).
+
 **Environment configuration:**
-- Copy `.env.example` to `.env` and configure PostgreSQL connection
-- Required: `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`
-- Optional: `LOG_FILE_PATH` (default: `logs/webhook.log`)
+- Copy `.env.example` to `.env`
+- `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` have defaults; `DB_PASSWORD` must be set
+- `SECRET_KEY` required for Flask sessions (generate: `python -c "import secrets; print(secrets.token_hex(32))"`)
+- AI (optional): `AI_API_KEY` (comma-separated for multi-key round-robin), `AI_MODEL_NAME` (default `glm-4.7-flash`), `AI_API_BASE_URL` (default Zhipu AI `https://open.bigmodel.cn/api/paas/v4`), `AI_TIMEOUT`
+- Optional: `LOG_FILE_PATH` (default `logs/webhook.log`, rotates at 10 MB × 5 backups)
 
 ## Code Architecture
 
@@ -29,43 +33,58 @@ python test_mqtt.py
 
 ```
 webhook_bridge/
-├── app.py              # Flask application entry point
-├── config.py           # Environment configuration (.env via python-dotenv)
-├── core/               # Core utilities
-│   ├── db.py          # PostgreSQL connection helper
-│   ├── sse.py         # Server-Sent Events client management
-│   └── logger.py      # Logging setup (console + rotating file)
-├── routes/            # Flask blueprints
-│   ├── api.py        # RESTful API endpoints
-│   ├── auth.py       # Login/register pages, captcha, AI assistant endpoint
-│   ├── middleware.py # Login whitelist + session['user_id'] protection
-│   └── views.py      # HTML view routes
-├── templates/
-│   ├── dashboard.html # Single-page dashboard UI
-│   ├── login.html    # Login page
-│   └── register.html # Register page
+├── app.py                # Entry: init logger + DB pool, register 4 blueprints + middleware
+├── config.py             # All config from .env via python-dotenv (DB_CONFIG, AI_CONFIG, SECRET_KEY)
+├── core/
+│   ├── db.py            # psycopg2 SimpleConnectionPool (min 1 / max 10), per-request conn via Flask g
+│   ├── sse.py           # SSE client queue registry + broadcast_sse()
+│   └── logger.py        # Console + rotating-file logging; log_info/log_warning/log_error helpers
+├── routes/
+│   ├── api.py           # Sensor ingestion, SSE stream, latest/stats/trend/export queries
+│   ├── ai.py            # AI farming assistant (SYSTEM_PROMPT, RANGES, concurrency control)
+│   ├── auth.py          # Login/register/logout, PIL captcha, profile & password management
+│   ├── middleware.py    # Global before_request login check (whitelist) + root redirect
+│   └── views.py         # /dashboard page + /health
+├── templates/           # dashboard.html, login.html, register.html
 ├── static/
-│   ├── css/style.css  # Dashboard styling
-│   └── js/dashboard.js # Frontend logic (Chart.js, SSE, modals)
-└── test_mqtt.py       # MQTT mock data generator
+│   ├── css/style.css    # Single emerald light theme (CSS custom properties)
+│   ├── js/dashboard.js  # All dashboard logic: SSE, SVG gauges, trend modal, AI panel, log terminal
+│   ├── js/login.js / register.js / utils.js  # Auth forms + shared toast/captcha helpers
+│   ├── img/icons.svg    # SVG sprite referenced via <use href="#icon-...">
+│   └── fonts/           # Self-hosted woff2 fonts
+├── test_mqtt.py         # MQTT mock data generator (paho-mqtt)
+└── init_users_table.sql # users table DDL (run manually, not auto-migrated)
 ```
 
 ### Data Flow
 
-1. **Ingestion** (`/api/sensor_data`, POST):
-   - Receives JSON payload from EMQX webhook (nested in `payload` field)
-   - Extracts sensor fields: `temp`, `air_humi`, `soil_humi`, `light`, `ph`, `co2`, `time` (Unix timestamp)
-   - Stores in PostgreSQL `sensor_data` table
-   - Broadcasts to all connected SSE clients via `broadcast_sse()`
+1. **Ingestion** (`/api/sensor_data`, POST) - called by EMQX webhook:
+   - Actual data may be nested in a `payload` field (JSON string or object)
+   - Fields: `temp`, `air_humi`, `soil_humi`, `light`, `ph`, `co2`, `time` (Unix timestamp)
+   - Inserts into `sensor_data` (`to_timestamp()` conversion), then `broadcast_sse()` to all clients
 
 2. **Real-time Push** (`/api/stream`):
-   - SSE endpoint that maintains a queue per client
-   - Clients receive updates immediately after new data is stored
+   - One bounded queue per client (maxsize=10); 25s heartbeat comments keep connections alive
+   - Broadcast uses non-blocking `put_nowait()` (silently drops when a client's queue is full)
+   - Frontend runs a 35s watchdog to detect silent half-open connections (EventSource `onerror` may not fire)
 
 3. **Dashboard Updates**:
-   - Frontend connects to `/api/stream` on page load
-   - Real-time gauge updates via Chart.js
-   - Status badges evaluate ranges (e.g., temp 18-28°C = "good")
+   - Page load fetches `/api/latest` + `/api/stats` (stats re-fetch every 30s), connects to `/api/stream`
+   - Sensor cards are hand-rolled SVG ring gauges (stroke-dashoffset); **Chart.js is only used in the trend modal**
+   - Status badges evaluate sensor ranges client-side (`getStatusDetails` in dashboard.js)
+
+### Auth & Middleware
+
+- Login required for everything except the whitelist in `routes/middleware.py`: `/`, `/auth/*`, `/api/sensor_data` (the EMQX webhook is unauthenticated), `/health`
+- Session cookie carries `session['user_id']` (permanent, 24h lifetime); unauthenticated API requests get 401, pages redirect to `/auth/login_page`
+- Login/register require a 4-char PIL-generated captcha image stored in session (case-insensitive check, consumed on use)
+- Passwords hashed with `werkzeug.security.generate_password_hash`
+
+### AI Assistant (`/api/ai/ask`)
+
+- Fetches the latest sensor row, formats it as natural-language context using the `RANGES` table (in routes/ai.py), and sends it with a long greenhouse-expert `SYSTEM_PROMPT` to an OpenAI-compatible chat completions API
+- Concurrency control: per-user lock (429 if user already has an active request) + a semaphore sized to the number of API keys (202 "queue full" otherwise); keys selected round-robin
+- Carries up to 3 history turns (trailing assistant message stripped to keep valid message structure); frontend auto-retries 202 after 3s and renders responses as markdown via marked.js
 
 ### API Endpoints
 
@@ -76,7 +95,18 @@ webhook_bridge/
 | `/api/latest` | GET | Latest sensor reading |
 | `/api/stats` | GET | 24h aggregation (avg/min/max) |
 | `/api/trend` | GET | Historical trend data (time-bucketed) |
-| `/api/export` | GET | CSV export with date filtering |
+| `/api/export` | GET | CSV export with date filtering (max 10000 rows) |
+| `/api/ai/ask` | POST | AI farming advice based on current sensor data |
+| `/api/ai/status` | GET | AI configuration status |
+| `/auth/captcha` | GET | Captcha PNG image |
+| `/auth/login` | POST | Login |
+| `/auth/register` | POST | Register |
+| `/auth/logout` | POST | Logout |
+| `/auth/status` | GET | Session status |
+| `/auth/profile` | GET / PUT | Get / update username |
+| `/auth/password` | PUT | Change password |
+| `/auth/login_page` | GET | Login page |
+| `/auth/register_page` | GET | Register page |
 | `/health` | GET | Health check |
 | `/dashboard` | GET | Dashboard UI |
 
@@ -100,6 +130,10 @@ The `/api/trend` endpoint supports preset intervals with automatic bucket select
 
 For custom dates, bucket size adjusts automatically: 2+ days = hourly, >60 days = daily, otherwise = minute.
 
+Missing buckets are zero-filled in Python (`padded_rows`) so the chart has continuous time series.
+
+Note: month/year buckets use `date_trunc()`, all others use `time_bucket()` — which requires the TimescaleDB extension on PostgreSQL.
+
 ### PostgreSQL Schema
 
 ```sql
@@ -112,14 +146,22 @@ CREATE TABLE sensor_data (
     ph FLOAT,
     co2 FLOAT
 );
+
+CREATE TABLE users (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(50) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 ```
 
-Note: `time` column uses `to_timestamp()` conversion from Unix timestamp on insert.
+Note: `sensor_data.time` uses `to_timestamp()` conversion from Unix timestamp on insert. The `users` table is created via `init_users_table.sql`.
 
 ### Frontend Tech Stack
 
-- **Chart.js 4.4.0** via CDN for charts
+- **Chart.js 4.4.0** and **marked.js** via CDN (dashboard.html)
 - **Server-Sent Events (SSE)** for real-time push
-- **Vanilla JavaScript** - no framework
+- **Vanilla JavaScript** - no framework, no build step
 - **CSS custom properties** (design tokens) for the single emerald light theme (dark-theme code removed in v2.0 restyle)
-- **ARIA attributes** for accessibility
+- **SVG sprite icons** (`static/img/icons.svg`) via `<use>`; static assets carry `?v=` cache-busting query params
+- **ARIA attributes** for accessibility; UI state (AI panel position/size, sidebar collapsed, client-side log history) persisted in localStorage

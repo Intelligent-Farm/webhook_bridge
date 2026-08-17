@@ -8,7 +8,7 @@
     <!-- Chart.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=2.0.44">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=2.0.45">
 </head>
 
 <body class="dashboard-page">
@@ -20,7 +20,7 @@
         <aside class="sidebar" role="complementary" aria-label="侧边主控中心">
             <div class="brand-section">
                 <h1 class="brand-title" translate="no">
-                    <span class="brand-icon-box"><svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="#D1FAE5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></span><span class="brand-name">智慧农业监测系统</span>
+                    <span class="brand-icon-box"><svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="#D1FAE5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-brand-leaf"/></svg></span><span class="brand-name">智慧农业监测系统</span>
                 </h1>
             </div>
 
@@ -45,15 +45,15 @@
             <!-- Sidebar Actions HUB -->
             <div class="sidebar-actions">
                 <button class="action-btn action-primary" id="manualRefreshBtn" title="拉取数据库最新上报数据">
-                    <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></span><span class="btn-text">刷新数据</span>
+                    <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-refresh"/></svg></span><span class="btn-text">刷新数据</span>
                 </button>
 
                 <button class="action-btn action-secondary" id="exportAllCsvBtn" title="一键导出所有历史环境参数为 CSV">
-                    <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span><span class="btn-text">导出数据</span>
+                    <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-download"/></svg></span><span class="btn-text">导出数据</span>
                 </button>
 
                 <button class="action-btn action-secondary" id="openLogModalBtn" title="打开系统运行日志终端窗口">
-                    <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg></span><span class="btn-text">运行日志</span>
+                    <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-clipboard"/></svg></span><span class="btn-text">运行日志</span>
                 </button>
             </div>
 
@@ -62,7 +62,7 @@
                 <!-- Digital Live Clock -->
                 <div class="live-clock" id="liveClock" aria-label="系统实时时钟">--:--:--</div>
                 <button class="sidebar-toggle" id="sidebarToggleBtn" title="收起侧边栏" aria-label="折叠或展开侧边栏" aria-expanded="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-chevron-left"/></svg>
                 </button>
             </div>
 
@@ -80,10 +80,6 @@
                 </div>
                 <div class="summary-glance-row">
                     <div class="glance-pill">
-                        <span class="pill-label">当前用户</span>
-                        <span class="pill-val val-green">{{ username or 'Guest' }}</span>
-                    </div>
-                    <div class="glance-pill">
                         <span class="pill-label">系统健康度</span>
                         <span class="pill-val val-green" id="glanceHealthPill">--</span>
                     </div>
@@ -95,11 +91,25 @@
                         <span class="pill-label">上报频率</span>
                         <span class="pill-val" id="glanceFreqPill">--</span>
                     </div>
-                    <button id="logoutBtn" class="logout-btn" title="退出登录">
-                        <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></span> 退出登录
-                    </button>
-                    <button id="settingsBtn" class="settings-btn" title="用户设置">
-                        <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span> 设置
+                    <!-- 用户菜单:用户名+退出登录合并为圆形头像,悬停/聚焦/点击展开下拉 -->
+                    <div class="user-menu" id="userMenu">
+                        <button class="user-avatar-btn" id="userAvatarBtn" aria-haspopup="menu" aria-expanded="false"
+                            aria-controls="userDropdown" aria-label="打开用户菜单，当前用户 {{ username or 'Guest' }}">
+                            <span class="user-avatar-letter" id="userAvatarLetter" aria-hidden="true">{{ (username or 'Guest')[:1] | upper }}</span>
+                        </button>
+                        <div class="user-dropdown" id="userDropdown" role="menu" aria-label="用户菜单">
+                            <div class="user-dropdown-profile">
+                                <span class="user-avatar-lg" id="userAvatarLarge" aria-hidden="true">{{ (username or 'Guest')[:1] | upper }}</span>
+                                <span class="user-dropdown-name" id="userDropdownName">{{ username or 'Guest' }}</span>
+                            </div>
+                            <div class="user-dropdown-divider" role="separator"></div>
+                            <button id="logoutBtn" class="user-dropdown-logout" role="menuitem" title="退出登录">
+                                <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-logout"/></svg></span> 退出登录
+                            </button>
+                        </div>
+                    </div>
+                    <button id="settingsBtn" class="settings-btn" title="用户设置" aria-label="用户设置">
+                        <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-settings"/></svg></span>
                     </button>
                 </div>
             </header>
@@ -386,12 +396,12 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h2>
-                    <span id="modalIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></span>
+                    <span id="modalIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-chart"/></svg></span>
                     <span id="modalTitle">历史趋势分析</span>
                 </h2>
                 <div class="modal-header-actions">
                     <button class="export-btn" id="exportCsvBtn" title="导出所选指标的 CSV 数据">
-                        <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span> 导出所选指标
+                        <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-download"/></svg></span> 导出所选指标
                     </button>
                     <button class="close-btn" id="closeModalBtn" title="关闭窗口" aria-label="关闭窗口">&times;</button>
                 </div>
@@ -474,7 +484,7 @@
         <div class="modal-content log-modal-content">
             <div class="modal-header">
                 <h2>
-                    <span id="logModalIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg></span>
+                    <span id="logModalIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-clipboard"/></svg></span>
                     <span id="logModalTitle">系统运行日志</span>
                 </h2>
                 <div class="modal-header-actions">
@@ -487,10 +497,10 @@
                     </select>
                     <span class="log-count-display" id="logCount">共 0 条日志</span>
                     <button class="log-btn" id="exportLogBtn" title="无损导出终端日志流">
-                        <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span> 导出日志
+                        <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-download"/></svg></span> 导出日志
                     </button>
                     <button class="log-btn log-btn-danger" id="clearLogBtn" title="清空终端视图">
-                        <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg></span> 清空
+                        <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-trash"/></svg></span> 清空
                     </button>
                     <button class="close-btn" id="closeLogModalBtn" title="关闭窗口" aria-label="关闭窗口">&times;</button>
                 </div>
@@ -512,7 +522,7 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h2>
-                    <span id="settingsModalIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
+                    <span id="settingsModalIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-settings"/></svg></span>
                     <span id="settingsModalTitle">用户设置</span>
                 </h2>
                 <div class="modal-header-actions">
@@ -522,8 +532,8 @@
 
             <div class="modal-body">
                 <div class="settings-tabs">
-                    <button class="tab-btn active" data-tab="profile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>用户信息</button>
-                    <button class="tab-btn" data-tab="password"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>修改密码</button>
+                    <button class="tab-btn active" data-tab="profile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-user"/></svg>用户信息</button>
+                    <button class="tab-btn" data-tab="password"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-lock"/></svg>修改密码</button>
                 </div>
 
                 <div class="settings-content">
@@ -565,7 +575,7 @@
 
     <!-- AI Floating Ball -->
     <button id="aiFab" class="ai-fab" title="AI 农事助手" aria-label="打开 AI 农事助手">
-        <span class="ai-fab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/><line x1="8" y1="16" x2="8" y2="16.01"/><line x1="16" y1="16" x2="16" y2="16.01"/></svg></span>
+        <span class="ai-fab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-robot"/></svg></span>
         <span class="ai-fab-text">AI 助手</span>
         <span class="ai-fab-dot" id="aiStatusDot" aria-label="AI连接状态"></span>
     </button>
@@ -575,7 +585,7 @@
         <div class="ai-drag-bar" id="aiDragBar" title="按住拖动面板"></div>
         <div class="ai-panel-header">
             <div class="ai-panel-title">
-                <span class="ai-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/><line x1="8" y1="16" x2="8" y2="16.01"/><line x1="16" y1="16" x2="16" y2="16.01"/></svg></span>
+                <span class="ai-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-robot"/></svg></span>
                 <div>
                     <div class="ai-panel-title-text">AI 农事助手</div>
                     <div class="ai-panel-subtitle">
@@ -586,9 +596,9 @@
             <button class="ai-close-btn" id="closeAiPanelBtn" title="关闭 AI 助手" aria-label="关闭 AI 助手">&times;</button>
         </div>
         <div class="ai-chip-row">
-            <button class="ai-chip" data-q="" title="一键分析当前环境数据"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>一键分析</button>
-            <button class="ai-chip" data-q="现在适合浇水吗？" title="快速提问"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22a7 7 0 0 0 7-7c0-4.3-7-13-7-13S5 10.7 5 15a7 7 0 0 0 7 7z"/></svg>适合浇水吗</button>
-            <button class="ai-chip" data-q="请排查当前各项环境指标中存在的告警风险" title="快速提问"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>排查告警</button>
+            <button class="ai-chip" data-q="" title="一键分析当前环境数据"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-chart"/></svg>一键分析</button>
+            <button class="ai-chip" data-q="现在适合浇水吗？" title="快速提问"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-droplet"/></svg>适合浇水吗</button>
+            <button class="ai-chip" data-q="请排查当前各项环境指标中存在的告警风险" title="快速提问"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-alert-triangle"/></svg>排查告警</button>
         </div>
         <div class="ai-msgs" id="aiChatArea" aria-live="polite">
             <div class="ai-message ai-system">
@@ -600,7 +610,7 @@
         <div class="ai-input-row">
             <textarea id="aiInput" placeholder="输入您的问题，如：需要浇水吗？" rows="1"></textarea>
             <button class="ai-send-btn" id="aiSendBtn" title="发送咨询" aria-label="发送咨询">
-                <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></span>
+                <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-send"/></svg></span>
             </button>
         </div>
         <span class="ai-rs ai-rs-tl" data-dir="tl" title="拖动缩放"></span>
@@ -613,6 +623,7 @@
     <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
     <script>
+        window.ICON_SPRITE = "{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0";
         document.getElementById('logoutBtn').addEventListener('click', async () => {
             try {
                 const response = await fetch('/auth/logout', {
@@ -632,7 +643,7 @@
         });
     </script>
 
-    <script src="{{ url_for('static', filename='js/dashboard.js') }}?v=2.0.8"></script>
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}?v=2.0.9"></script>
 </body>
 
 </html>

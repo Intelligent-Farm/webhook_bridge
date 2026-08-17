@@ -61,12 +61,14 @@ function triggerHeartbeatPulse(element) {
 }
 
 // ---------- 漂亮的非阻塞 Toast 消息框 ----------
-// 扁平 SVG 描边图标(Feather 风格),颜色由 CSS .toast-{type} 控制(currentColor)
+// 图标统一取自 static/img/icons.svg 雪碧图,颜色由 CSS .toast-{type} 控制(currentColor)
+const ICON_SPRITE = window.ICON_SPRITE || '/static/img/icons.svg';
+const iconUse = (id) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="${ICON_SPRITE}#${id}"/></svg>`;
 const TOAST_ICONS = {
-    info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
-    success: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
-    warning: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
-    alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>'
+    info: iconUse('icon-toast-info'),
+    success: iconUse('icon-toast-success'),
+    warning: iconUse('icon-alert-triangle'),
+    alert: iconUse('icon-toast-alert')
 };
 
 function showToast(title, message, type = 'alert') {
@@ -318,16 +320,15 @@ const fieldMapping = {
 // (仪表环仍使用卡片专属传感器霓虹色,两者互不影响)
 const LINE_COLORS = ['#10b981', '#0ea5e9'];
 
-// 指标扁平 SVG 图标(纯描边,继承 currentColor,与卡片图标同语言)
-const SVG = (paths) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+// 指标图标统一取自 static/img/icons.svg 雪碧图(纯描边,继承 currentColor,与卡片图标同语言)
 const METRIC_ICONS = {
-    ph: SVG('<path d="M9 3h6M10 3v14a4 4 0 0 0 8 0V3M14 3v6"/>'),
-    co2: SVG('<path d="M2 8h10c1.5 0 2.5-1 2.5-2.5S13.5 3 12 3h-2M2 12h14c1.5 0 2.5 1 2.5 2.5S17.5 17 16 17h-2M2 16h8"/>'),
-    soil_humi: SVG('<path d="M12 22a7 7 0 0 0 7-7c0-4.3-7-13-7-13S5 10.7 5 15a7 7 0 0 0 7 7z"/>'),
-    light: SVG('<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>'),
-    temp: SVG('<path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/>'),
-    air_humi: SVG('<path d="M18 10h-.01c.01-.16.01-.32.01-.48a5.5 5.5 0 0 0-10.32-2.58A5 5 0 0 0 4 11.5a5 5 0 0 0 5 5h9a4.5 4.5 0 0 0 0-9z"/><line x1="8" y1="18" x2="8" y2="20"/><line x1="12" y1="18" x2="12" y2="20"/><line x1="16" y1="18" x2="16" y2="20"/>'),
-    chart: SVG('<line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/>')
+    ph: iconUse('icon-metric-ph'),
+    co2: iconUse('icon-metric-co2'),
+    soil_humi: iconUse('icon-droplet'),
+    light: iconUse('icon-metric-light'),
+    temp: iconUse('icon-metric-temp'),
+    air_humi: iconUse('icon-metric-air-humi'),
+    chart: iconUse('icon-chart')
 };
 
 const paramConfig = {
@@ -1099,109 +1100,200 @@ function saveAiPanelState() {
     localStorage.setItem('aiPanelState', JSON.stringify({ w: r.width, h: r.height, left: r.left, top: r.top }));
 }
 
-// 顶部拖动条移动面板:按下时缓存矩形,rAF 节流
-// (DEVLOG 7.7:pointermove 内不调 getBoundingClientRect,避免 layout thrashing)
-function initAiPanelDrag() {
-    const bar = document.getElementById('aiDragBar');
-    if (!bar) return;
-    bar.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        const panel = document.getElementById('aiPanel');
-        const rect = panel.getBoundingClientRect();
-        const startX = e.clientX, startY = e.clientY;
-        const baseLeft = rect.left, baseTop = rect.top;
-        let raf = null, lastX = startX, lastY = startY;
+// 面板整窗交互(华为式):鼠标靠近面板四角浮现缩放把手、靠近顶部浮现移动把手;
+// 把手拖动移动整窗、四角缩放(对侧角固定);拖拽中全局抓手光标、禁文本选中;
+// 位置/尺寸记忆在 localStorage('aiPanelState')
+// (DEVLOG 7.7:pointermove 内不调 getBoundingClientRect,拖拽用按下时缓存的矩形 + rAF 节流)
+function initAiPanelWindow() {
+    const panel = document.getElementById('aiPanel');
+    if (!panel) return;
 
-        const onMove = (ev) => {
-            lastX = ev.clientX; lastY = ev.clientY;
-            if (raf) return;
-            raf = requestAnimationFrame(() => {
-                panel.style.left = (baseLeft + lastX - startX) + 'px';
-                panel.style.top = (baseTop + lastY - startY) + 'px';
-                panel.style.right = 'auto';
-                panel.style.bottom = 'auto';
-                raf = null;
-            });
-        };
-        const onUp = () => {
-            if (raf) cancelAnimationFrame(raf);
-            window.removeEventListener('pointermove', onMove);
-            window.removeEventListener('pointerup', onUp);
-            saveAiPanelState();
-        };
-        window.addEventListener('pointermove', onMove);
-        window.addEventListener('pointerup', onUp, { once: true });
+    const handles = panel.querySelectorAll('.ai-rs');
+    const bar = panel.querySelector('.ai-drag-bar');
+    const CORNER = 16;                   // 距角阈值(px):进入此范围浮现缩放把手
+    const MIN_W = 280, MIN_H = 320;
+    const clamp = (v, lo, hi) => Math.min(Math.max(lo, v), Math.max(lo, hi));
+    let drag = null;                     // 缩放:{dir,sx,sy,w,h,left,top,right,bottom} 移动:{dir:'move',...}
+    let raf = null, lastX = 0, lastY = 0;
+
+    // 近角检测:四角 → 对应把手 + 斜向缩放光标;顶部(非角) → 移动把手
+    function updateCorner(e) {
+        if (drag) return;
+        const r = panel.getBoundingClientRect();
+        const cx = e.clientX - r.left, cy = e.clientY - r.top;
+        const dir = cx < CORNER && cy < CORNER ? 'tl'
+            : r.width - cx < CORNER && cy < CORNER ? 'tr'
+            : cx < CORNER && r.height - cy < CORNER ? 'bl'
+            : r.width - cx < CORNER && r.height - cy < CORNER ? 'br'
+            : '';
+        handles.forEach(h => h.classList.toggle('show', h.dataset.dir === dir));
+        panel.style.cursor = (dir === 'br' || dir === 'tl') ? 'nwse-resize'
+            : (dir === 'tr' || dir === 'bl') ? 'nesw-resize' : '';
+        if (bar) bar.classList.toggle('show', cy < 30 && !dir);
+    }
+    panel.addEventListener('mousemove', updateCorner);
+    panel.addEventListener('mouseleave', () => {
+        if (drag) return;
+        handles.forEach(h => h.classList.remove('show'));
+        if (bar) bar.classList.remove('show');
+        panel.style.cursor = '';
     });
-}
 
-// 四角缩放:对侧角固定,统一以 left/top 定位
-function initAiPanelResize() {
-    document.querySelectorAll('.ai-rs').forEach(handle => {
-        handle.addEventListener('pointerdown', (e) => {
+    // 统一拖拽执行:缩放(对侧角固定)+ 顶部移动,全部以 left/top 定位;rAF 节流
+    function applyDrag(e) {
+        lastX = e.clientX; lastY = e.clientY;
+        if (raf) return;
+        raf = requestAnimationFrame(() => {
+            const x = lastX, y = lastY;
+            if (!drag) { raf = null; return; }
+            // 拖动后统一改 left/top 定位,清除 CSS 的 right/bottom 锚定
+            panel.style.right = 'auto';
+            panel.style.bottom = 'auto';
+            if (drag.dir === 'move') {
+                const left = clamp(drag.left + (x - drag.sx), 4, Math.max(4, window.innerWidth - drag.w - 4));
+                const top = clamp(drag.top + (y - drag.sy), 4, Math.max(4, window.innerHeight - drag.h - 4));
+                panel.style.left = left + 'px';
+                panel.style.top = top + 'px';
+            } else {
+                const dw = (drag.dir === 'br' || drag.dir === 'tr') ? (x - drag.sx) : (drag.sx - x);
+                const dh = (drag.dir === 'br' || drag.dir === 'bl') ? (y - drag.sy) : (drag.sy - y);
+                const w = clamp(drag.w + dw, MIN_W, window.innerWidth - 8);
+                const h = clamp(drag.h + dh, MIN_H, window.innerHeight - 8);
+                let left = drag.left, top = drag.top;
+                if (drag.dir === 'tl' || drag.dir === 'bl') left = drag.right - w;
+                if (drag.dir === 'tl' || drag.dir === 'tr') top = drag.bottom - h;
+                left = clamp(left, 4, Math.max(4, window.innerWidth - w - 4));
+                top = clamp(top, 4, Math.max(4, window.innerHeight - h - 4));
+                panel.style.left = left + 'px';
+                panel.style.top = top + 'px';
+                panel.style.width = w + 'px';
+                panel.style.height = h + 'px';
+            }
+            raf = null;
+        });
+    }
+    function endDrag() {
+        if (raf) cancelAnimationFrame(raf);
+        raf = null;
+        if (!drag) return;
+        drag = null;
+        document.body.classList.remove('ai-resizing');
+        panel.style.cursor = '';
+        saveAiPanelState();
+    }
+    document.addEventListener('pointermove', applyDrag);
+    document.addEventListener('pointerup', endDrag);
+    document.addEventListener('pointercancel', endDrag);
+
+    // 四角缩放把手
+    handles.forEach(h => {
+        h.addEventListener('pointerdown', (e) => {
+            if (e.button !== undefined && e.button !== 0) return;
             e.preventDefault();
-            e.stopPropagation();
-            const panel = document.getElementById('aiPanel');
-            const dir = handle.dataset.dir;
-            const rect = panel.getBoundingClientRect();
-            const startX = e.clientX, startY = e.clientY;
-            const base = { left: rect.left, top: rect.top, w: rect.width, h: rect.height };
-            const MIN_W = 280, MIN_H = 320;
-            let raf = null, lastX = startX, lastY = startY;
-
-            const onMove = (ev) => {
-                lastX = ev.clientX; lastY = ev.clientY;
-                if (raf) return;
-                raf = requestAnimationFrame(() => {
-                    let { left, top, w, h } = base;
-                    const dx = lastX - startX, dy = lastY - startY;
-                    if (dir.includes('r')) w = base.w + dx;
-                    if (dir.includes('l')) { w = base.w - dx; left = base.left + dx; }
-                    if (dir.includes('b')) h = base.h + dy;
-                    if (dir.includes('t')) { h = base.h - dy; top = base.top + dy; }
-                    if (w < MIN_W) { if (dir.includes('l')) left -= (MIN_W - w); w = MIN_W; }
-                    if (h < MIN_H) { if (dir.includes('t')) top -= (MIN_H - h); h = MIN_H; }
-                    panel.style.left = left + 'px';
-                    panel.style.top = top + 'px';
-                    panel.style.width = w + 'px';
-                    panel.style.height = h + 'px';
-                    panel.style.right = 'auto';
-                    panel.style.bottom = 'auto';
-                    raf = null;
-                });
-            };
-            const onUp = () => {
-                if (raf) cancelAnimationFrame(raf);
-                window.removeEventListener('pointermove', onMove);
-                window.removeEventListener('pointerup', onUp);
-                saveAiPanelState();
-            };
-            window.addEventListener('pointermove', onMove);
-            window.addEventListener('pointerup', onUp, { once: true });
+            const r = panel.getBoundingClientRect();
+            drag = { dir: h.dataset.dir, sx: e.clientX, sy: e.clientY, w: r.width, h: r.height, left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+            document.body.classList.add('ai-resizing');
+            handles.forEach(x => x.classList.remove('show'));
         });
     });
+
+    // 顶部移动把手:拖动整窗
+    if (bar) {
+        bar.addEventListener('pointerdown', (e) => {
+            if (e.button !== undefined && e.button !== 0) return;
+            e.preventDefault();
+            const r = panel.getBoundingClientRect();
+            drag = { dir: 'move', sx: e.clientX, sy: e.clientY, left: r.left, top: r.top, w: r.width, h: r.height };
+            document.body.classList.add('ai-resizing');
+        });
+    }
 }
 
 // 悬浮球:长按 120ms 激活拖拽、激活瞬间对齐指针、反馈只加深投影绝不 scale;
-// 单击切换面板;位置记忆在 localStorage('aiFabPos')
+// 单击切换面板;位置记忆在 localStorage('aiFabPos');
+// 松手时距某边 ≤80px 自动吸附贴边,吸附后收成贴边齐平的半圆钮(悬停临时展开为胶囊);拖回中间则恢复胶囊形态
 function initAiFab() {
     const fab = document.getElementById('aiFab');
     if (!fab) return;
 
-    // 恢复记忆位置
+    const SNAP_MARGIN = 0;      // 半圆钮齐平贴边,与边缘间距为 0
+    const SNAP_THRESHOLD = 80;  // 距边缘小于该值时触发吸附
+    const clamp = (v, lo, hi) => Math.min(Math.max(lo, v), Math.max(lo, hi));
+    let curSnap = null;         // 当前吸附边,未吸附为 null
+
+    // 贴边定位:edge = left/right 时 perp 为 top,edge = top/bottom 时 perp 为 left
+    function applySnap(edge, perp) {
+        const vw = window.innerWidth, vh = window.innerHeight;
+        fab.classList.add('fab-snapped');
+        fab.classList.remove('fab-snap-left', 'fab-snap-right', 'fab-snap-top', 'fab-snap-bottom');
+        fab.classList.add('fab-snap-' + edge);
+        fab.style.top = 'auto';
+        fab.style.bottom = 'auto';
+        fab.style.left = 'auto';
+        fab.style.right = 'auto';
+        const w = fab.offsetWidth, h = fab.offsetHeight;
+        if (edge === 'left') {
+            fab.style.left = SNAP_MARGIN + 'px';
+            fab.style.top = clamp(perp, SNAP_MARGIN, vh - h - SNAP_MARGIN) + 'px';
+        } else if (edge === 'right') {
+            fab.style.right = SNAP_MARGIN + 'px';
+            fab.style.top = clamp(perp, SNAP_MARGIN, vh - h - SNAP_MARGIN) + 'px';
+        } else if (edge === 'top') {
+            fab.style.top = SNAP_MARGIN + 'px';
+            fab.style.left = clamp(perp, SNAP_MARGIN, vw - w - SNAP_MARGIN) + 'px';
+        } else {
+            fab.style.bottom = SNAP_MARGIN + 'px';
+            fab.style.left = clamp(perp, SNAP_MARGIN, vw - w - SNAP_MARGIN) + 'px';
+        }
+        curSnap = edge;
+    }
+
+    // 恢复记忆位置(含吸附边)
     try {
         const st = JSON.parse(localStorage.getItem('aiFabPos') || 'null');
         if (st && typeof st.left === 'number' && typeof st.top === 'number') {
-            fab.style.left = st.left + 'px';
-            fab.style.top = st.top + 'px';
-            fab.style.right = 'auto';
-            fab.style.bottom = 'auto';
+            const isSnap = ['left', 'right', 'top', 'bottom'].includes(st.snapped);
+            if (isSnap) {
+                applySnap(st.snapped, st.snapped === 'left' || st.snapped === 'right' ? st.top : st.left);
+            } else {
+                fab.style.left = st.left + 'px';
+                fab.style.top = st.top + 'px';
+                fab.style.right = 'auto';
+                fab.style.bottom = 'auto';
+            }
         }
     } catch { }
 
     let pressTimer = null, dragging = false, moved = false;
     let startX = 0, startY = 0, lastX = 0, lastY = 0, baseLeft = 0, baseTop = 0, raf = null;
 
+    // 松手后的 FLIP 动画:先瞬时落到终态并回退视觉位置,再过渡归位
+    function settleFab(first) {
+        fab.style.transition = ''; // 恢复 CSS 过渡,供吸附态悬停展开动画使用
+        const last = fab.getBoundingClientRect();
+        const dx = first.left - last.left;
+        const dy = first.top - last.top;
+        const sw = last.width ? first.width / last.width : 1;
+        const sh = last.height ? first.height / last.height : 1;
+        if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(sw - 1) < 0.005 && Math.abs(sh - 1) < 0.005) return;
+        fab.style.transformOrigin = 'top left';
+        fab.style.transform = `translate(${dx}px, ${dy}px) scale(${sw}, ${sh})`;
+        fab.getBoundingClientRect(); // 强制回流,让反向 transform 先生效
+        fab.classList.add('fab-settling');
+        fab.style.transform = '';
+        const done = (e) => {
+            if (e && e.propertyName !== 'transform') return;
+            fab.classList.remove('fab-settling');
+            fab.removeEventListener('transitionend', done);
+        };
+        fab.addEventListener('transitionend', done);
+        setTimeout(done, 350); // 兜底:动画被打断未触发 transitionend 时清理
+    }
+
     fab.addEventListener('pointerdown', (e) => {
+        // 中断未完成的吸附动画,以终态位置开始新一轮交互
+        fab.classList.remove('fab-settling');
+        fab.style.transform = '';
         startX = e.clientX; startY = e.clientY;
         moved = false;
         pressTimer = setTimeout(() => {
@@ -1228,16 +1320,59 @@ function initAiFab() {
 
     window.addEventListener('pointerup', () => {
         clearTimeout(pressTimer);
-        if (dragging) {
-            dragging = false;
-            fab.classList.remove('fab-drag-arm');
-            const r = fab.getBoundingClientRect();
-            localStorage.setItem('aiFabPos', JSON.stringify({ left: r.left, top: r.top }));
-            if (moved) {
-                // 拖拽结束后的派生 click 应被吞掉,避免误开面板
-                fab.dataset.suppress = '1';
-                setTimeout(() => delete fab.dataset.suppress, 0);
-            }
+        if (!dragging) return;
+        dragging = false;
+        fab.classList.remove('fab-drag-arm');
+        // 形态切换(收圆/展开)瞬时完成,视觉过渡交给 settleFab 的 FLIP 动画
+        fab.style.transition = 'none';
+
+        const r = fab.getBoundingClientRect();
+        const vw = window.innerWidth, vh = window.innerHeight;
+        const first = { left: r.left, top: r.top, width: r.width, height: r.height };
+
+        // 距四边最近者优先;同距按 右 > 左 > 下 > 上 的次序取先者
+        const cands = [
+            ['right', vw - r.right],
+            ['left', r.left],
+            ['bottom', vh - r.bottom],
+            ['top', r.top]
+        ];
+        let edge = null, dist = Infinity;
+        for (const [name, d] of cands) if (d < dist) { dist = d; edge = name; }
+
+        if (dist <= SNAP_THRESHOLD) {
+            applySnap(edge, edge === 'left' || edge === 'right' ? r.top : r.left);
+        } else {
+            // 离开边缘:恢复完整胶囊形态,保持当前位置
+            curSnap = null;
+            fab.classList.remove('fab-snapped');
+            fab.classList.remove('fab-snap-left', 'fab-snap-right', 'fab-snap-top', 'fab-snap-bottom');
+            fab.style.left = r.left + 'px';
+            fab.style.top = r.top + 'px';
+            fab.style.right = 'auto';
+            fab.style.bottom = 'auto';
+        }
+
+        const rr = fab.getBoundingClientRect();
+        localStorage.setItem('aiFabPos', JSON.stringify({ left: rr.left, top: rr.top, snapped: curSnap }));
+
+        settleFab(first);
+
+        if (moved) {
+            // 拖拽结束后的派生 click 应被吞掉,避免误开面板
+            fab.dataset.suppress = '1';
+            setTimeout(() => delete fab.dataset.suppress, 0);
+        }
+    });
+
+    // 窗口尺寸变化时校正贴边球位置,避免滑出可视区
+    window.addEventListener('resize', () => {
+        if (!curSnap) return;
+        const r = fab.getBoundingClientRect();
+        if (curSnap === 'left' || curSnap === 'right') {
+            fab.style.top = clamp(r.top, SNAP_MARGIN, window.innerHeight - r.height - SNAP_MARGIN) + 'px';
+        } else {
+            fab.style.left = clamp(r.left, SNAP_MARGIN, window.innerWidth - r.width - SNAP_MARGIN) + 'px';
         }
     });
 
@@ -1249,8 +1384,7 @@ function initAiFab() {
 
 document.addEventListener('DOMContentLoaded', () => {
     initAiFab();
-    initAiPanelDrag();
-    initAiPanelResize();
+    initAiPanelWindow();
     document.getElementById('closeAiPanelBtn')?.addEventListener('click', closeAiPanel);
 });
 
@@ -1327,7 +1461,7 @@ document.addEventListener('DOMContentLoaded', () => {
         systemLogs.forEach(renderLog);
     });
 
-    // AI 助手事件绑定已迁移至悬浮球/面板交互模块(见 initAiFab/initAiPanelDrag/initAiPanelResize)
+    // AI 助手事件绑定已迁移至悬浮球/面板交互模块(见 initAiFab/initAiPanelWindow)
 });
 
 const logTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
@@ -1482,8 +1616,13 @@ async function saveUsername() {
             currentUserProfile.username = newUsername;
             document.getElementById('currentUsername').value = newUsername;
             document.getElementById('newUsername').value = '';
-            
-            document.querySelector('.pill-val.val-green').innerText = newUsername;
+
+            // 同步顶栏用户菜单:下拉框用户名 + 大小头像首字 + 无障碍标签
+            const firstChar = newUsername.charAt(0).toUpperCase();
+            document.getElementById('userDropdownName').innerText = newUsername;
+            document.getElementById('userAvatarLetter').innerText = firstChar;
+            document.getElementById('userAvatarLarge').innerText = firstChar;
+            document.getElementById('userAvatarBtn').setAttribute('aria-label', `打开用户菜单，当前用户 ${newUsername}`);
         } else {
             showToast('修改失败', data.message, 'warning');
         }
@@ -1745,3 +1884,30 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 });
+
+// ---------- 顶部用户头像下拉菜单 ----------
+// 桌面端悬停/键盘聚焦由 CSS(:hover / :focus-within)打开;
+// 点击切换 .open 主要服务触屏设备,也作为桌面端的手动开关
+function initUserMenu() {
+    const menu = document.getElementById('userMenu');
+    const btn = document.getElementById('userAvatarBtn');
+    if (!menu || !btn) return;
+
+    const setOpen = (open) => {
+        menu.classList.toggle('open', open);
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+
+    btn.addEventListener('click', () => setOpen(!menu.classList.contains('open')));
+
+    // 点击菜单外部任意处收起(登出按钮在菜单内,不触发收起)
+    document.addEventListener('click', (e) => {
+        if (!menu.contains(e.target)) setOpen(false);
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') setOpen(false);
+    });
+}
+
+document.addEventListener('DOMContentLoaded', initUserMenu);
