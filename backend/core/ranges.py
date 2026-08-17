@@ -7,6 +7,9 @@
 
 结构约定:
     - 每项指标一张有序 band 表:上限升序,末档 max=None 表示无穷
+    - band 上限是否含边界由可选字段 inclusive 控制(缺省 True 含):
+      good 以下两档(alert/warning 低位)标记 inclusive=False,
+      与原前端 switch 的 < 语义逐字等价(如 temp=18.0 落 good 档)
     - 适宜区间(min/max)不单独存储,由唯一的 good band 推导,
       与状态判定在结构上不可能不一致
     - 模块导入时执行 _validate() 不变式校验,配置错误立即启动失败
@@ -22,8 +25,8 @@ RANGES = {
     'temp': {
         'name': '空气温度', 'unit': '℃',
         'bands': [
-            {'max': 10,   'state': 'alert',   'text': '低温 · 防寒冻'},
-            {'max': 18,   'state': 'warning', 'text': '偏凉 · 注意保温'},
+            {'max': 10,   'state': 'alert',   'text': '低温 · 防寒冻', 'inclusive': False},
+            {'max': 18,   'state': 'warning', 'text': '偏凉 · 注意保温', 'inclusive': False},
             {'max': 28,   'state': 'good',    'text': '舒适 · 生长旺盛'},
             {'max': 35,   'state': 'warning', 'text': '偏热 · 适当通风'},
             {'max': None, 'state': 'alert',   'text': '高温 · 防热害'},
@@ -32,8 +35,8 @@ RANGES = {
     'air_humi': {
         'name': '空气湿度', 'unit': '%',
         'bands': [
-            {'max': 30,   'state': 'alert',   'text': '干燥 · 增湿'},
-            {'max': 45,   'state': 'warning', 'text': '偏干 · 注意'},
+            {'max': 30,   'state': 'alert',   'text': '干燥 · 增湿', 'inclusive': False},
+            {'max': 45,   'state': 'warning', 'text': '偏干 · 注意', 'inclusive': False},
             {'max': 75,   'state': 'good',    'text': '适宜 · 健康'},
             {'max': 85,   'state': 'warning', 'text': '偏湿 · 注意排湿'},
             {'max': None, 'state': 'alert',   'text': '过湿 · 防病害'},
@@ -42,8 +45,8 @@ RANGES = {
     'soil_humi': {
         'name': '土壤湿度', 'unit': '%',
         'bands': [
-            {'max': 30,   'state': 'alert',   'text': '干旱 · 立即灌溉'},
-            {'max': 40,   'state': 'warning', 'text': '偏干 · 准备灌溉'},
+            {'max': 30,   'state': 'alert',   'text': '干旱 · 立即灌溉', 'inclusive': False},
+            {'max': 40,   'state': 'warning', 'text': '偏干 · 准备灌溉', 'inclusive': False},
             {'max': 70,   'state': 'good',    'text': '适宜 · 墒情良好'},
             {'max': 80,   'state': 'warning', 'text': '偏湿 · 注意'},
             {'max': None, 'state': 'alert',   'text': '过湿 · 排水防涝'},
@@ -52,8 +55,8 @@ RANGES = {
     'light': {
         'name': '光照强度', 'unit': 'lux',
         'bands': [
-            {'max': 2000,  'state': 'alert',   'text': '光照极低 · 补光'},
-            {'max': 3000,  'state': 'warning', 'text': '光照不足 · 补光'},
+            {'max': 2000,  'state': 'alert',   'text': '光照极低 · 补光', 'inclusive': False},
+            {'max': 3000,  'state': 'warning', 'text': '光照不足 · 补光', 'inclusive': False},
             {'max': 10000, 'state': 'good',    'text': '光强适宜 · 健康'},
             {'max': 12000, 'state': 'warning', 'text': '偏强 · 注意'},
             {'max': None,  'state': 'alert',   'text': '光强过强 · 遮阴'},
@@ -62,8 +65,8 @@ RANGES = {
     'ph': {
         'name': '土壤pH值', 'unit': '',
         'bands': [
-            {'max': 5.5,  'state': 'alert',   'text': '极酸 · 需改良'},
-            {'max': 6.0,  'state': 'warning', 'text': '偏酸性 · 注意调节'},
+            {'max': 5.5,  'state': 'alert',   'text': '极酸 · 需改良', 'inclusive': False},
+            {'max': 6.0,  'state': 'warning', 'text': '偏酸性 · 注意调节', 'inclusive': False},
             {'max': 7.5,  'state': 'good',    'text': '中性 · 适宜'},
             {'max': 8.0,  'state': 'warning', 'text': '偏碱性 · 注意调节'},
             {'max': None, 'state': 'alert',   'text': '极碱 · 需改良'},
@@ -72,8 +75,8 @@ RANGES = {
     'co2': {
         'name': 'CO₂浓度', 'unit': 'ppm',
         'bands': [
-            {'max': 300,  'state': 'alert',   'text': '浓度极低 · 光合停滞'},
-            {'max': 400,  'state': 'warning', 'text': '偏低 · 光合减弱'},
+            {'max': 300,  'state': 'alert',   'text': '浓度极低 · 光合停滞', 'inclusive': False},
+            {'max': 400,  'state': 'warning', 'text': '偏低 · 光合减弱', 'inclusive': False},
             {'max': 800,  'state': 'good',    'text': '正常 · 生长佳'},
             {'max': 1000, 'state': 'warning', 'text': '偏高 · 注意'},
             {'max': None, 'state': 'alert',   'text': '过高 · 注意通风'},
