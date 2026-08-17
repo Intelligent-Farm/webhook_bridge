@@ -368,7 +368,7 @@ assert '光照强度：2500.0lux 【偏低（适宜范围 3000lux~10000lux）】
 assert '空气温度：22.0℃ 【正常（适宜范围 18℃~28℃）】' in out
 assert '空气湿度：60.0% 【正常（适宜范围 45%~75%）】' in out
 assert '土壤pH值：6.8 【正常（适宜范围 6.0~7.5）】' in out
-assert 'CO₂浓度：500 【正常（适宜范围 400~800ppm）】' in out
+assert 'CO₂浓度：500ppm 【正常（适宜范围 400ppm~800ppm）】' in out
 print('OK: AI 提示词文案符合统一后阈值')
 print(out)
 EOF
