@@ -34,8 +34,11 @@
 import os
 from dotenv import load_dotenv
 
-# 从 .env 文件加载环境变量
-load_dotenv()
+# 项目根目录（backend/ 的上级目录），用于锚定 .env 与日志路径，不依赖启动时的工作目录
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# 从项目根目录的 .env 文件加载环境变量
+load_dotenv(os.path.join(PROJECT_ROOT, '.env'))
 
 # 数据库配置
 DB_CONFIG = {
@@ -46,8 +49,8 @@ DB_CONFIG = {
     "password": os.getenv("DB_PASSWORD", "")        # 数据库密码（空值表示未配置）
 }
 
-# 日志配置
-LOG_FILE_PATH = os.getenv("LOG_FILE_PATH", os.path.join(os.path.dirname(__file__), "logs", "webhook.log"))
+# 日志配置（默认锚定项目根目录下的 logs/webhook.log）
+LOG_FILE_PATH = os.getenv("LOG_FILE_PATH", os.path.join(PROJECT_ROOT, "logs", "webhook.log"))
 
 # 安全配置
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key-change-in-production")

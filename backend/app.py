@@ -34,6 +34,7 @@ Flask 主应用模块 - 智能农场 Webhook 服务器
     传感器 → EMQX → /api/sensor_data → PostgreSQL → SSE → 前端仪表盘
 """
 import atexit
+import os
 from flask import Flask
 from datetime import timedelta
 
@@ -46,7 +47,14 @@ from routes.ai import ai_bp
 from routes.middleware import register_middleware
 from config import SECRET_KEY
 
-app = Flask(__name__)
+# 项目根目录（backend/ 的上级目录），前端模板与静态资源存放在 ../frontend
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+app = Flask(
+    __name__,
+    template_folder=os.path.join(PROJECT_ROOT, 'frontend', 'templates'),
+    static_folder=os.path.join(PROJECT_ROOT, 'frontend', 'static'),
+)
 
 # 设置应用配置，会话加密密钥，用于防 CSRF 攻击
 app.config['SECRET_KEY'] = SECRET_KEY

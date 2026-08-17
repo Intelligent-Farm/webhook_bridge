@@ -10,15 +10,16 @@ Webhook bridge for the smart farm monitoring system (智慧农业监测系统) -
 
 **Run the Flask app** (listens on 0.0.0.0:5000, debug off):
 ```bash
+cd backend
 python app.py
 ```
 
 **Test with MQTT mock data** (publishes random sensor data to EMQX topic `farm/sensor/collect` every 5s):
 ```bash
-python test_mqtt.py
+python backend/test_mqtt.py
 ```
 
-Install dependencies: `pip install -r requirements.txt` (project includes a local `venv/`).
+Install dependencies: `pip install -r backend/requirements.txt` (project includes a local `venv/` at repo root).
 
 **Environment configuration:**
 - Copy `.env.example` to `.env`
@@ -33,27 +34,31 @@ Install dependencies: `pip install -r requirements.txt` (project includes a loca
 
 ```
 webhook_bridge/
-├── app.py                # Entry: init logger + DB pool, register 4 blueprints + middleware
-├── config.py             # All config from .env via python-dotenv (DB_CONFIG, AI_CONFIG, SECRET_KEY)
-├── core/
-│   ├── db.py            # psycopg2 SimpleConnectionPool (min 1 / max 10), per-request conn via Flask g
-│   ├── sse.py           # SSE client queue registry + broadcast_sse()
-│   └── logger.py        # Console + rotating-file logging; log_info/log_warning/log_error helpers
-├── routes/
-│   ├── api.py           # Sensor ingestion, SSE stream, latest/stats/trend/export queries
-│   ├── ai.py            # AI farming assistant (SYSTEM_PROMPT, RANGES, concurrency control)
-│   ├── auth.py          # Login/register/logout, PIL captcha, profile & password management
-│   ├── middleware.py    # Global before_request login check (whitelist) + root redirect
-│   └── views.py         # /dashboard page + /health
-├── templates/           # dashboard.html, login.html, register.html
-├── static/
-│   ├── css/style.css    # Single emerald light theme (CSS custom properties)
-│   ├── js/dashboard.js  # All dashboard logic: SSE, SVG gauges, trend modal, AI panel, log terminal
-│   ├── js/login.js / register.js / utils.js  # Auth forms + shared toast/captcha helpers
-│   ├── img/icons.svg    # SVG sprite referenced via <use href="#icon-...">
-│   └── fonts/           # Self-hosted woff2 fonts
-├── test_mqtt.py         # MQTT mock data generator (paho-mqtt)
-└── init_users_table.sql # users table DDL (run manually, not auto-migrated)
+├── backend/                     # Flask 后端
+│   ├── app.py                # Entry: init logger + DB pool, register 4 blueprints + middleware; points template/static folders at ../frontend
+│   ├── config.py             # All config from .env via python-dotenv (DB_CONFIG, AI_CONFIG, SECRET_KEY); .env/logs anchored to project root
+│   ├── core/
+│   │   ├── db.py            # psycopg2 SimpleConnectionPool (min 1 / max 10), per-request conn via Flask g
+│   │   ├── sse.py           # SSE client queue registry + broadcast_sse()
+│   │   └── logger.py        # Console + rotating-file logging; log_info/log_warning/log_error helpers
+│   ├── routes/
+│   │   ├── api.py           # Sensor ingestion, SSE stream, latest/stats/trend/export queries
+│   │   ├── ai.py            # AI farming assistant (SYSTEM_PROMPT, RANGES, concurrency control)
+│   │   ├── auth.py          # Login/register/logout, PIL captcha, profile & password management
+│   │   ├── middleware.py    # Global before_request login check (whitelist) + root redirect
+│   │   └── views.py         # /dashboard page + /health
+│   ├── test_mqtt.py         # MQTT mock data generator (paho-mqtt)
+│   └── init_users_table.sql # users table DDL (run manually, not auto-migrated)
+├── frontend/                    # 前端（仍由 Flask 渲染与服务）
+│   ├── templates/           # dashboard.html, login.html, register.html
+│   └── static/
+│       ├── css/style.css    # Single emerald light theme (CSS custom properties)
+│       ├── js/dashboard.js  # All dashboard logic: SSE, SVG gauges, trend modal, AI panel, log terminal
+│       ├── js/login.js / register.js / utils.js  # Auth forms + shared toast/captcha helpers
+│       ├── img/icons.svg    # SVG sprite referenced via <use href="#icon-...">
+│       └── fonts/           # Self-hosted woff2 fonts
+├── docs/                    # 设计文档（docs/superpowers/specs/）
+└── logs/                    # 运行日志（轮转：10 MB × 5）
 ```
 
 ### Data Flow
