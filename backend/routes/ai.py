@@ -37,6 +37,7 @@ from datetime import datetime
 
 from core.logger import log_info, log_warning, log_error
 from core.db import get_db
+from core.ranges import RANGES, get_status
 from config import AI_CONFIG
 
 ai_bp = Blueprint('ai', __name__)
@@ -106,19 +107,6 @@ SYSTEM_PROMPT = """
 - 如果所有指标正常，简要说明当前管理得当之处并给出维持建议
 """.strip()
 
-# ==============================================================================
-# RANGES - 传感器数据标准范围定义
-# 功能: 定义各传感器指标的适宜范围，用于状态判断和提示
-# ==============================================================================
-RANGES = {
-    'temp': {'min': 18, 'max': 28, 'name': '空气温度', 'unit': '℃'},          # 温度：18-28℃ 为适宜
-    'air_humi': {'min': 45, 'max': 75, 'name': '空气湿度', 'unit': '%'},       # 空气湿度：45-75% 为适宜
-    'soil_humi': {'min': 30, 'max': 70, 'name': '土壤湿度', 'unit': '%'},      # 土壤湿度：30-70% 为适宜
-    'light': {'min': 2000, 'max': 10000, 'name': '光照强度', 'unit': 'lux'},   # 光照：2000-10000 lux 为适宜
-    'ph': {'min': 6.0, 'max': 7.5, 'name': '土壤pH值', 'unit': ''},            # pH值：6.0-7.5 为适宜
-    'co2': {'min': 400, 'max': 800, 'name': 'CO₂浓度', 'unit': 'ppm'}          # CO₂浓度：400-800 ppm 为适宜
-}
-
 # 每个用户的请求锁，以防止同一用户并发调用 AI
 _user_locks = {}
 _user_locks_lock = threading.Lock()
@@ -175,29 +163,6 @@ def _release_user_lock(user_id):
         lock = _user_locks.get(user_id)
     if lock is not None and lock.locked():
         lock.release()
-
-
-def get_status(value, key):
-    """
-    获取传感器数据状态
-    根据传感器值和标准范围判断数据状态：偏低、正常或偏高。
-
-    参数:
-        value: 传感器数值
-        key: 传感器字段名（用于查找对应的范围定义）
-
-    返回:
-        str: 状态描述字符串，如"正常（适宜范围 18℃~28℃）"
-    """
-    if value is None:
-        return '数据缺失'
-    r = RANGES[key]
-    if value < r['min']:
-        return f'偏低（适宜范围 {r["min"]}{r["unit"]}~{r["max"]}{r["unit"]}）'
-    elif value > r['max']:
-        return f'偏高（适宜范围 {r["min"]}{r["unit"]}~{r["max"]}{r["unit"]}）'
-    else:
-        return f'正常（适宜范围 {r["min"]}{r["unit"]}~{r["max"]}{r["unit"]}）'
 
 
 def format_sensor_data(data):
