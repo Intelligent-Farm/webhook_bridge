@@ -8,7 +8,7 @@
     <!-- Chart.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=2.0.45">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=2.1.0">
 </head>
 
 <body class="dashboard-page">
@@ -623,27 +623,12 @@
     <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
     <script>
+        // 页面级配置:经 url_for 渲染后注入 window,供 JS 模块读取
         window.ICON_SPRITE = "{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0";
-        document.getElementById('logoutBtn').addEventListener('click', async () => {
-            try {
-                const response = await fetch('/auth/logout', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    }
-                });
-                const data = await response.json();
-                if (data.code === 0) {
-                    window.location.href = '/auth/login_page';
-                }
-            } catch (error) {
-                console.error('Logout failed:', error);
-                window.location.href = '/auth/login_page';
-            }
-        });
+        window.logoutUrl = "{{ url_for('auth.logout') }}";
     </script>
 
-    <script src="{{ url_for('static', filename='js/dashboard.js') }}?v=2.0.9"></script>
+    <script type="module" src="{{ url_for('static', filename='js/dashboard/main.js') }}?v=2.1.0"></script>
 </body>
 
 </html>
