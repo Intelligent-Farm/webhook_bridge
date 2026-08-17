@@ -40,10 +40,11 @@ webhook_bridge/
 │   ├── core/
 │   │   ├── db.py            # psycopg2 SimpleConnectionPool (min 1 / max 10), per-request conn via Flask g
 │   │   ├── sse.py           # SSE client queue registry + broadcast_sse()
+│   │   ├── ranges.py        # 传感器阈值 band 表单一数据源（AI 提示词 + window.RANGES 注入共用）
 │   │   └── logger.py        # Console + rotating-file logging; log_info/log_warning/log_error helpers
 │   ├── routes/
 │   │   ├── api.py           # Sensor ingestion, SSE stream, latest/stats/trend/export queries
-│   │   ├── ai.py            # AI farming assistant (SYSTEM_PROMPT, RANGES, concurrency control)
+│   │   ├── ai.py            # AI farming assistant (SYSTEM_PROMPT, concurrency control)
 │   │   ├── auth.py          # Login/register/logout, PIL captcha, profile & password management
 │   │   ├── middleware.py    # Global before_request login check (whitelist) + root redirect
 │   │   └── views.py         # /dashboard page + /health
@@ -88,7 +89,7 @@ webhook_bridge/
 3. **Dashboard Updates**:
    - Page load fetches `/api/latest` + `/api/stats` (stats re-fetch every 30s), connects to `/api/stream`
    - Sensor cards are hand-rolled SVG ring gauges (stroke-dashoffset); **Chart.js is only used in the trend modal**
-   - Status badges evaluate sensor ranges client-side (`getStatusDetails` in `js/dashboard/gauges.js`)
+   - Status badges evaluate sensor ranges client-side (`getStatusDetails` 读取模板注入的 `window.RANGES`；阈值唯一数据源为 `core/ranges.py`)
    - SSE live points are appended to the trend chart via `chart.js` 的 `appendLivePoint()` 接口 (no direct mutation of chart internals)
 
 ### Auth & Middleware
@@ -181,11 +182,10 @@ Note: `sensor_data.time` uses `to_timestamp()` conversion from Unix timestamp on
 - **Server-Sent Events (SSE)** for real-time push
 - **Vanilla JavaScript** - no framework, no build step; **native ES Modules** (`<script type="module">` + import/export, ~16 个模块文件)
 - **CSS custom properties** (design tokens) for the single emerald light theme (dark-theme code removed in v2.0 restyle)
-- **SVG sprite icons** (`static/img/icons.svg`) via `<use>`; static assets carry `?v=` cache-busting query params (统一 v=2.1.0)
+- **SVG sprite icons** (`static/img/icons.svg`) via `<use>`; static assets carry `?v=` cache-busting query params (统一 v=2.2.0)
 - **ARIA attributes** for accessibility; UI state (AI panel position/size, sidebar collapsed, client-side log history) persisted in localStorage
-- 页面级配置(图标雪碧图路径、表单/登出 URL)由模板内联 `<script>` 经 `url_for` 注入 `window.*`，JS 模块读取
+- 页面级配置(图标雪碧图路径、表单/登出 URL、传感器阈值 RANGES)由模板内联 `<script>` 经 `url_for` 注入 `window.*`，JS 模块读取
 
 ### 后续优化（未实施）
 
-- **阈值双份统一**：前端 `gauges.js` 的 `getStatusDetails` 与后端 `routes/ai.py` 的 `RANGES` 各维护一份阈值且值稍有差异。建议后端把 RANGES 以 JSON 注入模板（`window.RANGES`），前端改为单一数据源。
 - **CSS 拆分评估**：`style.css` 仍为单文件（2114 行、19 个分节）。可评估按页面/组件拆分的收益与级联顺序风险。
