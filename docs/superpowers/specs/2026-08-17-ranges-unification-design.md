@@ -127,7 +127,7 @@ function getStatusDetails(value, metric) {
 ```
 
 边界语义与原 switch 逐字一致（`<=` 落在 good 档）。`updateUI` 内 `updateMetricUI` 调用全部改传后端键；`previousStates` 状态记忆表、toast 里的 `metricChinese` 本地表的键同步改为后端字段名，其中 `metricChinese` 表直接删除、改读 `RANGES[metric].name`（顺带把 "CO2 浓度" 统一为后端写法 "CO₂浓度"）。
-- **range-hint 渲染**：dashboard.html 的 6 个 `<span class="range-hint">` 加 `data-metric="ph"` 等属性、内容清空；`gauges.js` 初始化时从 `window.RANGES` 填充，格式统一为 `适宜 {min}~{max}{unit}`（整数不显示小数位；如 "适宜 400~800ppm"、"适宜 6.0~7.5"、"适宜 40~70%"、"适宜 3000~10000lux"——与原硬编码写法略有出入，属有意的格式标准化）。
+- **range-hint 渲染**：dashboard.html 的 6 个 `<span class="range-hint">` 加 `data-metric="ph"` 等属性、内容清空；`gauges.js` 初始化时从 `window.RANGES` 填充，格式统一为 `适宜 {min}~{max}{unit}`（整数不显示小数位；如 "适宜 400~800ppm"、"适宜 6.0~7.5"）。注意两处数值变化：soil「适宜 30%~70%」→「适宜 40~70%」、light「适宜 2000~10000 lux」→「适宜 3000~10000lux」——原 hint 硬编码的是后端值，统一后以前端值为准，属预期修正。
 - **仪表盘填充比例（`percentValue`）不动**：这是 UI 几何刻度（如 ph/14、co2/2000、light/15000），不是阈值，留在 gauges.js，不进 RANGES。
 - **其余模块零改动**：sse.js / stats.js / chart.js / ai-chat.js 等不涉及阈值。
 
@@ -142,8 +142,8 @@ function getStatusDetails(value, metric) {
 
 1. `python -c` 导入 `core.ranges`，打印 6 项 `get_min_max` 结果，与数值表逐项比对
 2. 启动 `app.py` + `test_mqtt.py` 灌数据，打开 dashboard 人工核对：
-   - 6 个状态徽章文案与原版一致（仅 soil 30~40、light 2000~3000 两段由 warning 变 good——收紧的预期结果）
-   - range-hint 全部由 `window.RANGES` 渲染且数值正确
+   - 6 个状态徽章文案与原版**完全一致**（前端三档模型为基准，band 判定与原 switch 逐字等价，徽章不应有任何变化）
+   - range-hint 全部由 `window.RANGES` 渲染；soil 变为「适宜 40~70%」、light 变为「适宜 3000~10000lux」，其余四项数值不变（原 hint 写的是后端值，属预期修正）
    - toast/日志的状态迁移告警行为不回归
 3. 发一次 AI 咨询，确认提示词中适宜范围已变为 soil 40~70%、light 3000~10000 lux
 4. 确认 `/api/stream`、`/api/latest`、`/api/stats` 无回归
