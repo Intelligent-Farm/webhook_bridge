@@ -35,44 +35,44 @@ RANGES = {
     'temp': {
         'name': '空气温度', 'unit': '℃',
         'bands': [
-            {'max': 10,    'state': 'alert',   'text': '低温 · 防寒冻'},
-            {'max': 18,    'state': 'warning', 'text': '偏凉 · 注意保温'},
+            {'max': 10,    'state': 'alert',   'text': '低温 · 防寒冻',  'inclusive': False},
+            {'max': 18,    'state': 'warning', 'text': '偏凉 · 注意保温', 'inclusive': False},
             {'max': 28,    'state': 'good',    'text': '舒适 · 生长旺盛'},
             {'max': 35,    'state': 'warning', 'text': '偏热 · 适当通风'},
             {'max': None,  'state': 'alert',   'text': '高温 · 防热害'},
         ],
     },
     'air_humi':   { 'name': '空气湿度', 'unit': '%',   'bands': [
-        {'max': 30,   'state': 'alert',   'text': '干燥 · 增湿'},
-        {'max': 45,   'state': 'warning', 'text': '偏干 · 注意'},
+        {'max': 30,   'state': 'alert',   'text': '干燥 · 增湿',      'inclusive': False},
+        {'max': 45,   'state': 'warning', 'text': '偏干 · 注意',      'inclusive': False},
         {'max': 75,   'state': 'good',    'text': '适宜 · 健康'},
         {'max': 85,   'state': 'warning', 'text': '偏湿 · 注意排湿'},
         {'max': None, 'state': 'alert',   'text': '过湿 · 防病害'},
     ]},
     'soil_humi':  { 'name': '土壤湿度', 'unit': '%',   'bands': [
-        {'max': 30,   'state': 'alert',   'text': '干旱 · 立即灌溉'},
-        {'max': 40,   'state': 'warning', 'text': '偏干 · 准备灌溉'},
+        {'max': 30,   'state': 'alert',   'text': '干旱 · 立即灌溉',  'inclusive': False},
+        {'max': 40,   'state': 'warning', 'text': '偏干 · 准备灌溉',  'inclusive': False},
         {'max': 70,   'state': 'good',    'text': '适宜 · 墒情良好'},
         {'max': 80,   'state': 'warning', 'text': '偏湿 · 注意'},
         {'max': None, 'state': 'alert',   'text': '过湿 · 排水防涝'},
     ]},
     'light':      { 'name': '光照强度', 'unit': 'lux', 'bands': [
-        {'max': 2000,  'state': 'alert',   'text': '光照极低 · 补光'},
-        {'max': 3000,  'state': 'warning', 'text': '光照不足 · 补光'},
+        {'max': 2000,  'state': 'alert',   'text': '光照极低 · 补光',  'inclusive': False},
+        {'max': 3000,  'state': 'warning', 'text': '光照不足 · 补光',  'inclusive': False},
         {'max': 10000, 'state': 'good',    'text': '光强适宜 · 健康'},
         {'max': 12000, 'state': 'warning', 'text': '偏强 · 注意'},
         {'max': None,  'state': 'alert',   'text': '光强过强 · 遮阴'},
     ]},
     'ph':         { 'name': '土壤pH值', 'unit': '',   'bands': [
-        {'max': 5.5, 'state': 'alert',   'text': '极酸 · 需改良'},
-        {'max': 6.0, 'state': 'warning', 'text': '偏酸性 · 注意调节'},
+        {'max': 5.5, 'state': 'alert',   'text': '极酸 · 需改良',    'inclusive': False},
+        {'max': 6.0, 'state': 'warning', 'text': '偏酸性 · 注意调节', 'inclusive': False},
         {'max': 7.5, 'state': 'good',    'text': '中性 · 适宜'},
         {'max': 8.0, 'state': 'warning', 'text': '偏碱性 · 注意调节'},
         {'max': None, 'state': 'alert',  'text': '极碱 · 需改良'},
     ]},
     'co2':        { 'name': 'CO₂浓度', 'unit': 'ppm', 'bands': [
-        {'max': 300,  'state': 'alert',   'text': '浓度极低 · 光合停滞'},
-        {'max': 400,  'state': 'warning', 'text': '偏低 · 光合减弱'},
+        {'max': 300,  'state': 'alert',   'text': '浓度极低 · 光合停滞', 'inclusive': False},
+        {'max': 400,  'state': 'warning', 'text': '偏低 · 光合减弱',   'inclusive': False},
         {'max': 800,  'state': 'good',    'text': '正常 · 生长佳'},
         {'max': 1000, 'state': 'warning', 'text': '偏高 · 注意'},
         {'max': None, 'state': 'alert',   'text': '过高 · 注意通风'},
@@ -95,6 +95,8 @@ def get_status(value, key) # 从 ai.py 迁入；AI 提示词使用
 | co2 | 300 / 400 / 800 / 1000 | 400~800（不变） |
 
 模块内附**导入时不变式校验**：每项有且仅有一个 good band、band 上限严格升序——违反立即启动报错。
+
+边界语义：band 上限是否包含边界值由可选字段 `inclusive` 控制（缺省 True 含边界）。原 switch 的约定是 good 以下两档上限不含边界（`value < cap`）、good 及以上含边界（`value <= cap`），故 alert/warning 低位两档标记 `inclusive: False` 以保持逐字等价。
 
 ## 后端改动
 
@@ -120,13 +122,16 @@ function getStatusDetails(value, metric) {
     const r = window.RANGES && window.RANGES[metric];
     if (!r || value === null || value === undefined) return { state: 'good', text: '' };
     for (const band of r.bands) {
-        if (band.max === null || value <= band.max) return { state: band.state, text: band.text };
+        if (band.max === null) return { state: band.state, text: band.text };
+        if (value < band.max || (band.inclusive !== false && value === band.max)) {
+            return { state: band.state, text: band.text };
+        }
     }
     return { state: 'good', text: '' };
 }
 ```
 
-边界语义与原 switch 逐字一致（`<=` 落在 good 档）。`updateUI` 内 `updateMetricUI` 调用全部改传后端键；`previousStates` 状态记忆表、toast 里的 `metricChinese` 本地表的键同步改为后端字段名，其中 `metricChinese` 表直接删除、改读 `RANGES[metric].name`（顺带把 "CO2 浓度" 统一为后端写法 "CO₂浓度"）。
+边界语义与原 switch 逐字一致：band 上限是否含边界由 `inclusive` 字段控制（缺省 true 含边界），good 以下两档（alert/warning 低位）标记 `inclusive: False` 即上限不含边界——如 temp=18.0 落 good（原 `value < 18` 跳过 warning 档）、temp=28.0 落 good（原 `value <= 28`）。`updateUI` 内 `updateMetricUI` 调用全部改传后端键；`previousStates` 状态记忆表、toast 里的 `metricChinese` 本地表的键同步改为后端字段名，其中 `metricChinese` 表直接删除、改读 `RANGES[metric].name`（顺带把 "CO2 浓度" 统一为后端写法 "CO₂浓度"）。
 - **range-hint 渲染**：dashboard.html 的 6 个 `<span class="range-hint">` 加 `data-metric="ph"` 等属性、内容清空；`gauges.js` 初始化时从 `window.RANGES` 填充，格式统一为 `适宜 {min}~{max}{unit}`（整数不显示小数位；如 "适宜 400~800ppm"、"适宜 6.0~7.5"）。注意两处数值变化：soil「适宜 30%~70%」→「适宜 40~70%」、light「适宜 2000~10000 lux」→「适宜 3000~10000lux」——原 hint 硬编码的是后端值，统一后以前端值为准，属预期修正。
 - **仪表盘填充比例（`percentValue`）不动**：这是 UI 几何刻度（如 ph/14、co2/2000、light/15000），不是阈值，留在 gauges.js，不进 RANGES。
 - **其余模块零改动**：sse.js / stats.js / chart.js / ai-chat.js 等不涉及阈值。

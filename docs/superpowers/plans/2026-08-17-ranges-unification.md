@@ -13,7 +13,7 @@
 - 唯一数据源：`backend/core/ranges.py`；前后端均不得再维护阈值副本
 - 适宜区间：soil_humi **40~70**、light **3000~10000**、temp 18~28、air_humi 45~75、ph 6.0~7.5、co2 400~800（前端三档模型为基准，仅后两项相对旧后端值收紧）
 - band 表约束：上限严格升序、末档 `max=None`、每项有且仅有一个 good band、good band 的 max 不为 None；违反则启动失败
-- 前端判定语义与原 switch **逐字等价**：`<=` 落在当前档（如 value=18 → good）
+- 前端判定语义与原 switch **逐字等价**：band 上限是否含边界由 `inclusive` 字段控制（缺省 true 含边界）；good 以下两档（alert/warning 低位）上限不含边界（`<`），good 及以上含边界（`<=`）——故这 12 个低位档标记 `'inclusive': False`（如 temp=18.0 落 good、temp=28.0 落 good）
 - metric 键统一用后端字段名：`temp` / `air_humi` / `soil_humi` / `light` / `ph` / `co2`
 - range-hint 格式统一 `适宜 {min}~{max}{unit}`，整数不显示小数位（`Number.isInteger`）
 - 注入用 Flask `tojson` 过滤器（script 上下文安全转义）；数据全为代码常量，无用户输入
@@ -63,6 +63,9 @@
 
 结构约定:
     - 每项指标一张有序 band 表:上限升序,末档 max=None 表示无穷
+    - band 上限是否含边界由可选字段 inclusive 控制(缺省 True 含):
+      good 以下两档(alert/warning 低位)标记 inclusive=False,
+      与原前端 switch 的 < 语义逐字等价(如 temp=18.0 落 good 档)
     - 适宜区间(min/max)不单独存储,由唯一的 good band 推导,
       与状态判定在结构上不可能不一致
     - 模块导入时执行 _validate() 不变式校验,配置错误立即启动失败
@@ -78,8 +81,8 @@ RANGES = {
     'temp': {
         'name': '空气温度', 'unit': '℃',
         'bands': [
-            {'max': 10,   'state': 'alert',   'text': '低温 · 防寒冻'},
-            {'max': 18,   'state': 'warning', 'text': '偏凉 · 注意保温'},
+            {'max': 10,   'state': 'alert',   'text': '低温 · 防寒冻',  'inclusive': False},
+            {'max': 18,   'state': 'warning', 'text': '偏凉 · 注意保温', 'inclusive': False},
             {'max': 28,   'state': 'good',    'text': '舒适 · 生长旺盛'},
             {'max': 35,   'state': 'warning', 'text': '偏热 · 适当通风'},
             {'max': None, 'state': 'alert',   'text': '高温 · 防热害'},
@@ -88,8 +91,8 @@ RANGES = {
     'air_humi': {
         'name': '空气湿度', 'unit': '%',
         'bands': [
-            {'max': 30,   'state': 'alert',   'text': '干燥 · 增湿'},
-            {'max': 45,   'state': 'warning', 'text': '偏干 · 注意'},
+            {'max': 30,   'state': 'alert',   'text': '干燥 · 增湿',      'inclusive': False},
+            {'max': 45,   'state': 'warning', 'text': '偏干 · 注意',      'inclusive': False},
             {'max': 75,   'state': 'good',    'text': '适宜 · 健康'},
             {'max': 85,   'state': 'warning', 'text': '偏湿 · 注意排湿'},
             {'max': None, 'state': 'alert',   'text': '过湿 · 防病害'},
@@ -98,8 +101,8 @@ RANGES = {
     'soil_humi': {
         'name': '土壤湿度', 'unit': '%',
         'bands': [
-            {'max': 30,   'state': 'alert',   'text': '干旱 · 立即灌溉'},
-            {'max': 40,   'state': 'warning', 'text': '偏干 · 准备灌溉'},
+            {'max': 30,   'state': 'alert',   'text': '干旱 · 立即灌溉',  'inclusive': False},
+            {'max': 40,   'state': 'warning', 'text': '偏干 · 准备灌溉',  'inclusive': False},
             {'max': 70,   'state': 'good',    'text': '适宜 · 墒情良好'},
             {'max': 80,   'state': 'warning', 'text': '偏湿 · 注意'},
             {'max': None, 'state': 'alert',   'text': '过湿 · 排水防涝'},
@@ -108,8 +111,8 @@ RANGES = {
     'light': {
         'name': '光照强度', 'unit': 'lux',
         'bands': [
-            {'max': 2000,  'state': 'alert',   'text': '光照极低 · 补光'},
-            {'max': 3000,  'state': 'warning', 'text': '光照不足 · 补光'},
+            {'max': 2000,  'state': 'alert',   'text': '光照极低 · 补光', 'inclusive': False},
+            {'max': 3000,  'state': 'warning', 'text': '光照不足 · 补光', 'inclusive': False},
             {'max': 10000, 'state': 'good',    'text': '光强适宜 · 健康'},
             {'max': 12000, 'state': 'warning', 'text': '偏强 · 注意'},
             {'max': None,  'state': 'alert',   'text': '光强过强 · 遮阴'},
@@ -118,8 +121,8 @@ RANGES = {
     'ph': {
         'name': '土壤pH值', 'unit': '',
         'bands': [
-            {'max': 5.5,  'state': 'alert',   'text': '极酸 · 需改良'},
-            {'max': 6.0,  'state': 'warning', 'text': '偏酸性 · 注意调节'},
+            {'max': 5.5,  'state': 'alert',   'text': '极酸 · 需改良',   'inclusive': False},
+            {'max': 6.0,  'state': 'warning', 'text': '偏酸性 · 注意调节', 'inclusive': False},
             {'max': 7.5,  'state': 'good',    'text': '中性 · 适宜'},
             {'max': 8.0,  'state': 'warning', 'text': '偏碱性 · 注意调节'},
             {'max': None, 'state': 'alert',   'text': '极碱 · 需改良'},
@@ -128,8 +131,8 @@ RANGES = {
     'co2': {
         'name': 'CO₂浓度', 'unit': 'ppm',
         'bands': [
-            {'max': 300,  'state': 'alert',   'text': '浓度极低 · 光合停滞'},
-            {'max': 400,  'state': 'warning', 'text': '偏低 · 光合减弱'},
+            {'max': 300,  'state': 'alert',   'text': '浓度极低 · 光合停滞', 'inclusive': False},
+            {'max': 400,  'state': 'warning', 'text': '偏低 · 光合减弱',   'inclusive': False},
             {'max': 800,  'state': 'good',    'text': '正常 · 生长佳'},
             {'max': 1000, 'state': 'warning', 'text': '偏高 · 注意'},
             {'max': None, 'state': 'alert',   'text': '过高 · 注意通风'},
@@ -229,8 +232,13 @@ assert get_status(36.0, 'temp') == '偏高（适宜范围 18℃~28℃）'
 assert get_status(None, 'ph') == '数据缺失'
 assert get_status(6.5, 'ph') == '正常（适宜范围 6.0~7.5）'
 
-# 边界语义:值恰在档位上
+# 边界语义:inclusive 标志(good 以下两档上限不含边界,good 及以上缺省含边界)
+for k in RANGES:
+    assert RANGES[k]['bands'][0].get('inclusive') is False, k
+    assert RANGES[k]['bands'][1].get('inclusive') is False, k
+    assert 'inclusive' not in RANGES[k]['bands'][2], k
 assert get_status(18, 'temp') == '正常（适宜范围 18℃~28℃）'
+assert get_status(40, 'soil_humi') == '正常（适宜范围 40%~70%）'
 
 print('OK: 6 项 min/max 与状态文案全部符合预期,共', len(RANGES), '项指标')
 EOF
@@ -535,7 +543,8 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
 ```js
 // ---------- 传感器仪表盘:DOM 绑定 / 区间判定 / UI 数值绘制 ----------
 // 阈值与文案的唯一数据源是后端注入的 window.RANGES(见 backend/core/ranges.py),
-// 本文件不再维护任何阈值副本。band 判定与原 switch 逐字等价(<= 落在当前档)。
+// 本文件不再维护任何阈值副本。边界语义与原 switch 逐字等价:
+// good 以下两档上限不含边界(inclusive:false → <),good 及以上含边界(<=)。
 import { showToast } from '../utils/toast.js';
 import { addLog } from './logs.js';
 
@@ -590,7 +599,8 @@ function getStatusDetails(value, metric) {
     const r = window.RANGES && window.RANGES[metric];
     if (!r || value === null || value === undefined) return { state: 'good', text: '' };
     for (const band of r.bands) {
-        if (band.max === null || value <= band.max) {
+        if (band.max === null) return { state: band.state, text: band.text };
+        if (value < band.max || (band.inclusive !== false && value === band.max)) {
             return { state: band.state, text: band.text };
         }
     }
