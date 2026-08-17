@@ -25,6 +25,8 @@
 """
 from flask import Blueprint, render_template, jsonify, redirect, url_for, session
 
+from core.ranges import RANGES
+
 # 创建视图蓝图，注册到 Flask 应用
 views_bp = Blueprint('views', __name__)
 
@@ -56,4 +58,4 @@ def dashboard():
         5. 发送请求获取趋势数据 /api/trend
         6. 前端渲染图表和仪表盘
     """
-    return render_template('dashboard.html', username=session.get('username'))
+    return render_template('dashboard.html', username=session.get('username'), ranges=RANGES)

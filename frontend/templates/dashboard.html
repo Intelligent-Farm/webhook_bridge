@@ -626,6 +626,7 @@
         // 页面级配置:经 url_for 渲染后注入 window,供 JS 模块读取
         window.ICON_SPRITE = "{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0";
         window.logoutUrl = "{{ url_for('auth.logout') }}";
+        window.RANGES = {{ ranges | tojson }};
     </script>
 
     <script type="module" src="{{ url_for('static', filename='js/dashboard/main.js') }}?v=2.1.0"></script>
