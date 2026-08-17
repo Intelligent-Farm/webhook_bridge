@@ -49,12 +49,24 @@ webhook_bridge/
 │   │   └── views.py         # /dashboard page + /health
 │   ├── test_mqtt.py         # MQTT mock data generator (paho-mqtt)
 │   └── init_users_table.sql # users table DDL (run manually, not auto-migrated)
-├── frontend/                    # 前端（仍由 Flask 渲染与服务）
+├── frontend/                    # 前端（仍由 Flask 渲染与服务，原生 ES Modules）
 │   ├── templates/           # dashboard.html, login.html, register.html
 │   └── static/
 │       ├── css/style.css    # Single emerald light theme (CSS custom properties)
-│       ├── js/dashboard.js  # All dashboard logic: SSE, SVG gauges, trend modal, AI panel, log terminal
-│       ├── js/login.js / register.js / utils.js  # Auth forms + shared toast/captcha helpers
+│       ├── js/              # 原生 ES Modules(无构建步骤),入口经 <script type="module">
+│       │   ├── utils/       #   icons.js(雪碧图)/toast.js(唯一 showToast)/api.js(API 路径集中)
+│       │   ├── auth/        #   login.js / register.js / captcha.js(登录注册页)
+│       │   └── dashboard/   #   main.js 唯一入口 + 9 个功能模块
+│       │       ├── main.js      # 初始化全部模块、时钟、卡片/模态框事件绑定、Esc 关闭
+│       │       ├── gauges.js    # SVG 仪表盘渲染 + 区间判定(getStatusDetails/updateUI)
+│       │       ├── stats.js     # /api/stats 与 /api/latest 拉取、手动刷新
+│       │       ├── chart.js     # 趋势图渲染/十字线插件/CSV 导出/appendLivePoint 实时追加
+│       │       ├── sse.js       # EventSource 连接 + 35s 心跳看门狗 + 健康度药丸
+│       │       ├── logs.js      # 日志终端 addLog/localStorage 持久化/导出
+│       │       ├── ai-chat.js   # AI 对话逻辑(/api/ai/ask、202 重试、marked 渲染)
+│       │       ├── ai-panel.js  # AI 面板拖拽缩放 + 悬浮球吸附
+│       │       ├── settings.js  # 设置弹窗(资料/密码)
+│       │       └── chrome.js    # 侧栏折叠/用户菜单/退出登录
 │       ├── img/icons.svg    # SVG sprite referenced via <use href="#icon-...">
 │       └── fonts/           # Self-hosted woff2 fonts
 ├── docs/                    # 设计文档（docs/superpowers/specs/）
@@ -76,7 +88,8 @@ webhook_bridge/
 3. **Dashboard Updates**:
    - Page load fetches `/api/latest` + `/api/stats` (stats re-fetch every 30s), connects to `/api/stream`
    - Sensor cards are hand-rolled SVG ring gauges (stroke-dashoffset); **Chart.js is only used in the trend modal**
-   - Status badges evaluate sensor ranges client-side (`getStatusDetails` in dashboard.js)
+   - Status badges evaluate sensor ranges client-side (`getStatusDetails` in `js/dashboard/gauges.js`)
+   - SSE live points are appended to the trend chart via `chart.js` 的 `appendLivePoint()` 接口 (no direct mutation of chart internals)
 
 ### Auth & Middleware
 
@@ -166,7 +179,13 @@ Note: `sensor_data.time` uses `to_timestamp()` conversion from Unix timestamp on
 
 - **Chart.js 4.4.0** and **marked.js** via CDN (dashboard.html)
 - **Server-Sent Events (SSE)** for real-time push
-- **Vanilla JavaScript** - no framework, no build step
+- **Vanilla JavaScript** - no framework, no build step; **native ES Modules** (`<script type="module">` + import/export, ~16 个模块文件)
 - **CSS custom properties** (design tokens) for the single emerald light theme (dark-theme code removed in v2.0 restyle)
-- **SVG sprite icons** (`static/img/icons.svg`) via `<use>`; static assets carry `?v=` cache-busting query params
+- **SVG sprite icons** (`static/img/icons.svg`) via `<use>`; static assets carry `?v=` cache-busting query params (统一 v=2.1.0)
 - **ARIA attributes** for accessibility; UI state (AI panel position/size, sidebar collapsed, client-side log history) persisted in localStorage
+- 页面级配置(图标雪碧图路径、表单/登出 URL)由模板内联 `<script>` 经 `url_for` 注入 `window.*`，JS 模块读取
+
+### 后续优化（未实施）
+
+- **阈值双份统一**：前端 `gauges.js` 的 `getStatusDetails` 与后端 `routes/ai.py` 的 `RANGES` 各维护一份阈值且值稍有差异。建议后端把 RANGES 以 JSON 注入模板（`window.RANGES`），前端改为单一数据源。
+- **CSS 拆分评估**：`style.css` 仍为单文件（2114 行、19 个分节）。可评估按页面/组件拆分的收益与级联顺序风险。
