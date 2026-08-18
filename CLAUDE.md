@@ -94,7 +94,7 @@ webhook_bridge/
    - Status badges evaluate sensor ranges client-side (`getStatusDetails` 读取模板注入的 `window.RANGES`；阈值唯一数据源为 `core/ranges.py`)
    - SSE live points are appended to the trend chart via `chart.js` 的 `appendLivePoint()` 接口 (no direct mutation of chart internals)
    - 趋势/日志/设置三弹窗尺寸统一（94vw × 94vh 固定，图表/终端/设置主体 flex 填充）；用户设置入口在头像下拉框（打开设置弹窗），齿轮按钮为系统设置占位
-  - 主内容区为分区面板堆叠（通用 .panel/.panel-header/.panel-body）；首个面板「传感器监测」六卡一排（≥1280px 固定 6 列，≤1280px auto-fit 回落，≤768px 单列），卡片为紧凑尺寸（gauge 120px）；面板超高时主内容区内部滚动
+   - 主内容区为分区面板堆叠（通用 .panel/.panel-header/.panel-body）；首个面板「传感器监测」六卡一排（≥1280px 固定 6 列，≤1280px auto-fit 回落，≤768px 单列），卡片为紧凑尺寸（gauge 120px）；面板超高时主内容区内部滚动
 
 ### Auth & Middleware
 
@@ -186,7 +186,7 @@ Note: `sensor_data.time` uses `to_timestamp()` conversion from Unix timestamp on
 - **Server-Sent Events (SSE)** for real-time push
 - **Vanilla JavaScript** - no framework, no build step; **native ES Modules** (`<script type="module">` + import/export, ~16 个模块文件)
 - **CSS custom properties** (design tokens) for the single emerald light theme (dark-theme code removed in v2.0 restyle)；样式拆分为 base/auth/dashboard 三文件，级联契约：base.css 必须先于页面文件加载，配色一律 `var()` 引用 base.css `:root` 令牌
-- **SVG sprite icons** (`static/img/icons.svg`) via `<use>`; static assets carry `?v=` cache-busting query params (CSS v=2.4.0 / icons.svg v=1.0.0)
+- **SVG sprite icons** (`static/img/icons.svg`) via `<use>`; static assets carry `?v=` cache-busting query params (CSS v=2.5.0 / icons.svg v=1.0.0)
 - **ARIA attributes** for accessibility; UI state (AI panel position/size, sidebar collapsed, client-side log history) persisted in localStorage
 - 页面级配置(图标雪碧图路径、表单/登出 URL、传感器阈值 RANGES)由模板内联 `<script>` 经 `url_for` 注入 `window.*`，JS 模块读取
 
