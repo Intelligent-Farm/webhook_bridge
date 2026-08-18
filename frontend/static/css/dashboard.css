@@ -567,7 +567,7 @@ body.dashboard-page {
     background: var(--card-bg);
     border: 1px solid var(--card-border);
     border-radius: var(--radius-card);
-    padding: 18px;
+    padding: 14px;
     /* 面板内扁平化:无阴影,仅发丝线分隔(EMQX 整板质感) */
     box-shadow: none;
     cursor: pointer;
@@ -622,14 +622,14 @@ body.dashboard-page {
 .card-header {
     display: flex;
     align-items: center;
-    gap: 10px;
-    margin-bottom: 10px;
+    gap: 8px;
+    margin-bottom: 8px;
 }
 
 .sensor-icon {
-    width: 40px;
-    height: 40px;
-    border-radius: 12px;
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -643,7 +643,7 @@ body.dashboard-page {
 }
 
 .card-header h3 {
-    font-size: 15.5px;
+    font-size: 14px;
     font-weight: 700;
     color: var(--ink-900);
 }
@@ -652,7 +652,7 @@ body.dashboard-page {
 .gauge-area {
     display: flex;
     justify-content: center;
-    padding: 4px 0 10px;
+    padding: 2px 0 8px;
 }
 
 .gauge-container {
@@ -663,8 +663,8 @@ body.dashboard-page {
 }
 
 .gauge-svg {
-    width: 175px;
-    height: 175px;
+    width: 120px;
+    height: 120px;
     display: block;
 }
 
@@ -703,7 +703,7 @@ body.dashboard-page {
 }
 
 .value {
-    font-size: 33px;
+    font-size: 26px;
     font-weight: 800;
     color: var(--ink-900);
     line-height: 1.1;
@@ -713,7 +713,7 @@ body.dashboard-page {
 .value.text-alert   { color: var(--red-500); }
 
 .unit {
-    font-size: 12px;
+    font-size: 10px;
     font-weight: 600;
     color: var(--ink-500);
     letter-spacing: 0.5px;
@@ -723,14 +723,14 @@ body.dashboard-page {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 12px;
+    margin-bottom: 8px;
 }
 
 /* 三态徽章(dashboard 语义配色:绿/琥珀/红) */
 .status-badge {
-    padding: 4px 12px;
+    padding: 3px 10px;
     border-radius: 999px;
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.3px;
     transition: all 0.3s ease;
@@ -740,13 +740,13 @@ body.dashboard-page {
 .status-alert   { background: var(--status-alert-bg); color: var(--status-alert-fg); }
 
 .range-hint {
-    font-size: 11.5px;
+    font-size: 10.5px;
     color: var(--ink-500);
 }
 
 .daily-stats {
     display: flex;
-    gap: 8px;
+    gap: 6px;
 }
 
 .stat-pill {
@@ -755,14 +755,14 @@ body.dashboard-page {
     flex-direction: column;
     align-items: center;
     gap: 2px;
-    padding: 8px 4px;
+    padding: 6px 4px;
     background: var(--emerald-50);
     border: 1px solid var(--emerald-100);
     border-radius: 10px;
 }
 
-.stat-label { font-size: 11px; color: var(--ink-500); }
-.stat-val { font-size: 14px; font-weight: 700; color: var(--ink-900); }
+.stat-label { font-size: 10px; color: var(--ink-500); }
+.stat-val { font-size: 12.5px; font-weight: 700; color: var(--ink-900); }
 .stat-max { color: var(--amber-700); }
 .stat-min { color: var(--sky-700); }
 
