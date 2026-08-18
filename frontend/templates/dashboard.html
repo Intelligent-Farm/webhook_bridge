@@ -9,7 +9,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}?v=2.4.0">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v=2.4.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v=2.5.0">
 </head>
 
 <body class="dashboard-page">
@@ -118,8 +118,12 @@
                 </div>
             </header>
 
-            <!-- Cards Grid -->
-            <div class="grid" role="region" aria-label="传感器监控卡片区">
+            <!-- 分区面板:传感器监测(六卡一排;未来面板复用 .panel 三件套) -->
+            <section class="panel" role="region" aria-labelledby="sensor-panel-title">
+                <div class="panel-header">
+                    <h2 id="sensor-panel-title">传感器监测</h2>
+                </div>
+                <div class="panel-body sensor-grid">
                 <!-- pH Card -->
                 <section class="card" data-type="ph" id="phCard" role="button" tabindex="0"
                     aria-label="土壤 pH 值传感器卡片，点击查看历史趋势分析">
@@ -390,7 +394,8 @@
                                 id="cardMinHum">--</span></div>
                     </div>
                 </section>
-            </div>
+                </div>
+            </section>
 
         </main>
     </div>
