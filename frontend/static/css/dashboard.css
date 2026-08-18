@@ -271,18 +271,20 @@ body.dashboard-page {
 .sidebar-toggle svg { width: 16px; height: 16px; transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1); }
 .sidebar.collapsed .sidebar-toggle svg { transform: rotate(180deg); }
 
-/* 主内容区:透明容器;白色卡片由 .grid 承担(顶边与顶栏底边重合,顶角圆角向外突出) */
+/* 主内容区:透明容器;纵向堆叠面板(面板超高时内部滚动,侧栏 sticky 不受影响) */
 .main-content {
     flex: 1;
     min-width: 0;
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 0;
+    gap: 8px;
     background: transparent;
     margin-right: 8px;
     margin-bottom: 8px;
     min-height: calc(100vh - 8px);
+    max-height: calc(100vh - 8px);
+    overflow-y: auto;
 }
 
 /* ── 4. 顶部渐变横幅:固定顶栏,任何滚动深度都钉在页面顶部 ──────────── */
@@ -532,16 +534,33 @@ body.dashboard-page {
     .user-dropdown { transition: none; }
 }
 
-/* ── 5. 传感器卡片网格 ───────────────────────────────────────────────── */
-.grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(296px, 1fr));
-    gap: 20px;
-    /* 白卡片:从顶栏底边起,四角圆角;左右超出内缩顶栏,顶角圆角向外突出 */
+/* ── 5. 分区面板与传感器卡片 ─────────────────────────────────────────── */
+/* 通用面板三件套:白底圆角,主内容区纵向堆叠;未来设备控制/监测面板直接复用 */
+.panel {
     background: #FFFFFF;
     border-radius: 16px;
-    flex-grow: 1;
-    padding: 22px 26px;
+    padding: 18px 22px;
+    flex-shrink: 0;
+}
+
+.panel-header {
+    margin-bottom: 14px;
+}
+
+.panel-header h2 {
+    font-size: 17px;
+    font-weight: 800;
+    color: var(--ink-900);
+    letter-spacing: 0.3px;
+}
+
+.panel-body { min-width: 0; }
+
+/* 传感器面板专属网格:宽屏一排六卡;窄屏回落见 §17 响应式 */
+.sensor-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 12px;
 }
 
 .card {
