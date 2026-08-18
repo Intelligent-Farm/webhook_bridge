@@ -8,8 +8,8 @@
     <!-- Chart.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}?v=2.3.0">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v=2.3.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}?v=2.4.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v=2.4.0">
 </head>
 
 <body class="dashboard-page">
@@ -104,6 +104,9 @@
                                 <span class="user-dropdown-name" id="userDropdownName">{{ username or 'Guest' }}</span>
                             </div>
                             <div class="user-dropdown-divider" role="separator"></div>
+                            <button id="userSettingsEntry" class="user-dropdown-settings" role="menuitem" title="用户设置">
+                                <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-user"/></svg></span> 用户设置
+                            </button>
                             <button id="logoutBtn" class="user-dropdown-logout" role="menuitem" title="退出登录">
                                 <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-logout"/></svg></span> 退出登录
                             </button>
@@ -532,12 +535,13 @@
             </div>
 
             <div class="modal-body">
-                <div class="settings-tabs">
-                    <button class="tab-btn active" data-tab="profile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-user"/></svg>用户信息</button>
-                    <button class="tab-btn" data-tab="password"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-lock"/></svg>修改密码</button>
-                </div>
+                <div class="settings-layout">
+                    <nav class="settings-nav" aria-label="用户设置导航">
+                        <button class="settings-nav-btn active" data-tab="profile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-user"/></svg>用户信息</button>
+                        <button class="settings-nav-btn" data-tab="password"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="{{ url_for('static', filename='img/icons.svg') }}?v=1.0.0#icon-lock"/></svg>修改密码</button>
+                    </nav>
 
-                <div class="settings-content">
+                    <div class="settings-content">
                     <div class="settings-panel active" id="panel-profile">
                         <div class="form-group">
                             <label for="currentUsername">当前用户名</label>
@@ -569,6 +573,7 @@
                             <button class="submit-btn" id="savePasswordBtn">修改密码</button>
                         </div>
                     </div>
+                </div>
                 </div>
             </div>
         </div>
@@ -630,7 +635,7 @@
         window.RANGES = {{ ranges | tojson }};
     </script>
 
-    <script type="module" src="{{ url_for('static', filename='js/dashboard/main.js') }}?v=2.2.0"></script>
+    <script type="module" src="{{ url_for('static', filename='js/dashboard/main.js') }}?v=2.3.0"></script>
 </body>
 
 </html>

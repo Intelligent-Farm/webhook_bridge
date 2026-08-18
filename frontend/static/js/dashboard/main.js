@@ -5,7 +5,7 @@ import { fetchStats, fetchLatestAndUpdate, manualRefresh } from './stats.js';
 import { openModal, closeModal, handleCheckboxLimit, renderChartFromAPI, exportCsv, exportAllCsv } from './chart.js';
 import { initAiPanel, closeAiPanel } from './ai-panel.js';
 import { initAiChat } from './ai-chat.js';
-import { initSettings, closeSettingsModal } from './settings.js';
+import { initSettings, closeSettingsModal, openSettingsModal } from './settings.js';
 import { initChrome, closeUserMenu } from './chrome.js';
 
 // ---------- 国际化实时时钟同步 ----------
@@ -91,5 +91,11 @@ initAiPanel();
 initAiChat();
 initSettings();
 initChrome();
+
+// 头像下拉「用户设置」入口:收起下拉 + 打开设置弹窗(接线在组合根,模块间互不引用)
+document.getElementById('userSettingsEntry')?.addEventListener('click', () => {
+    closeUserMenu();
+    openSettingsModal();
+});
 
 // 主题已固定为翡翠绿浅色(对齐 smart-agri-dashboard),主题切换逻辑已移除

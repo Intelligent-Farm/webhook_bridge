@@ -18,8 +18,10 @@ async function fetchUserProfile() {
     }
 }
 
-function openSettingsModal() {
+// 导出供 main.js 组合根接线(头像下拉「用户设置」入口),settings.js 与 chrome.js 互不引用
+export function openSettingsModal() {
     fetchUserProfile();
+    switchSettingsTab('profile'); // 每次打开回到「用户信息」页
     const modal = document.getElementById('settingsModal');
     if (modal) {
         modal.style.display = 'flex';
@@ -33,7 +35,7 @@ export function closeSettingsModal() {
 }
 
 function switchSettingsTab(tabName) {
-    document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+    document.querySelectorAll('.settings-nav-btn').forEach(btn => btn.classList.remove('active'));
     document.querySelectorAll('.settings-panel').forEach(panel => panel.classList.remove('active'));
 
     const btn = document.querySelector(`[data-tab="${tabName}"]`);
@@ -142,7 +144,10 @@ async function savePassword() {
 }
 
 export function initSettings() {
-    document.getElementById('settingsBtn')?.addEventListener('click', openSettingsModal);
+    // 齿轮按钮保留为系统设置占位(后续扩展),当前仅提示
+    document.getElementById('settingsBtn')?.addEventListener('click', () => {
+        showToast('提示', '系统设置开发中，敬请期待', 'info');
+    });
     document.getElementById('closeSettingsModalBtn')?.addEventListener('click', closeSettingsModal);
 
     window.addEventListener('click', (e) => {
@@ -150,7 +155,7 @@ export function initSettings() {
         if (e.target === modal) closeSettingsModal();
     });
 
-    document.querySelectorAll('.tab-btn').forEach(btn => {
+    document.querySelectorAll('.settings-nav-btn').forEach(btn => {
         btn.addEventListener('click', () => {
             switchSettingsTab(btn.dataset.tab);
         });

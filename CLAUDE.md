@@ -60,7 +60,7 @@ webhook_bridge/
 │       │   ├── utils/       #   icons.js(雪碧图)/toast.js(唯一 showToast)/api.js(API 路径集中)
 │       │   ├── auth/        #   login.js / register.js / captcha.js(登录注册页)
 │       │   └── dashboard/   #   main.js 唯一入口 + 9 个功能模块
-│       │       ├── main.js      # 初始化全部模块、时钟、卡片/模态框事件绑定、Esc 关闭
+│       │       ├── main.js      # 初始化全部模块、时钟、卡片/模态框/下拉入口事件绑定、Esc 关闭
 │       │       ├── gauges.js    # SVG 仪表盘渲染 + 区间判定(getStatusDetails/updateUI)
 │       │       ├── stats.js     # /api/stats 与 /api/latest 拉取、手动刷新
 │       │       ├── chart.js     # 趋势图渲染/十字线插件/CSV 导出/appendLivePoint 实时追加
@@ -68,7 +68,7 @@ webhook_bridge/
 │       │       ├── logs.js      # 日志终端 addLog/localStorage 持久化/导出
 │       │       ├── ai-chat.js   # AI 对话逻辑(/api/ai/ask、202 重试、marked 渲染)
 │       │       ├── ai-panel.js  # AI 面板拖拽缩放 + 悬浮球吸附
-│       │       ├── settings.js  # 设置弹窗(资料/密码)
+│       │       ├── settings.js  # 设置弹窗(左导航+右内容:资料/密码;齿轮=系统设置占位)
 │       │       └── chrome.js    # 侧栏折叠/用户菜单/退出登录
 │       ├── img/icons.svg    # SVG sprite referenced via <use href="#icon-...">
 │       └── fonts/           # Self-hosted woff2 fonts
@@ -93,6 +93,7 @@ webhook_bridge/
    - Sensor cards are hand-rolled SVG ring gauges (stroke-dashoffset); **Chart.js is only used in the trend modal**
    - Status badges evaluate sensor ranges client-side (`getStatusDetails` 读取模板注入的 `window.RANGES`；阈值唯一数据源为 `core/ranges.py`)
    - SSE live points are appended to the trend chart via `chart.js` 的 `appendLivePoint()` 接口 (no direct mutation of chart internals)
+   - 趋势/日志/设置三弹窗尺寸统一（94vw × 94vh 固定，图表/终端/设置主体 flex 填充）；用户设置入口在头像下拉框（打开设置弹窗），齿轮按钮为系统设置占位
 
 ### Auth & Middleware
 
@@ -184,7 +185,7 @@ Note: `sensor_data.time` uses `to_timestamp()` conversion from Unix timestamp on
 - **Server-Sent Events (SSE)** for real-time push
 - **Vanilla JavaScript** - no framework, no build step; **native ES Modules** (`<script type="module">` + import/export, ~16 个模块文件)
 - **CSS custom properties** (design tokens) for the single emerald light theme (dark-theme code removed in v2.0 restyle)；样式拆分为 base/auth/dashboard 三文件，级联契约：base.css 必须先于页面文件加载，配色一律 `var()` 引用 base.css `:root` 令牌
-- **SVG sprite icons** (`static/img/icons.svg`) via `<use>`; static assets carry `?v=` cache-busting query params (CSS v=2.3.0 / icons.svg v=1.0.0)
+- **SVG sprite icons** (`static/img/icons.svg`) via `<use>`; static assets carry `?v=` cache-busting query params (CSS v=2.4.0 / icons.svg v=1.0.0)
 - **ARIA attributes** for accessibility; UI state (AI panel position/size, sidebar collapsed, client-side log history) persisted in localStorage
 - 页面级配置(图标雪碧图路径、表单/登出 URL、传感器阈值 RANGES)由模板内联 `<script>` 经 `url_for` 注入 `window.*`，JS 模块读取
 
