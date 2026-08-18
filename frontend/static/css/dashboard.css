@@ -1651,8 +1651,12 @@ body.ai-resizing, body.ai-resizing #aiPanel { cursor: grabbing !important; }
     50% { transform: translateY(1.6px); opacity: 0.35; }
 }
 /* ── 17. 响应式 ──────────────────────────────────────────────────────── */
+@media (max-width: 1280px) {
+    /* 传感器网格:窄屏回落,单卡最小 190px(自动 3/2 列) */
+    .sensor-grid { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+}
+
 @media (max-width: 1200px) {
-    .grid { grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); }
     .summary-glance-row { gap: 8px; }
     .glance-pill { padding: 7px 11px; }
 }
@@ -1660,8 +1664,6 @@ body.ai-resizing, body.ai-resizing #aiPanel { cursor: grabbing !important; }
 @media (max-width: 1024px) {
     .sidebar { width: 220px; padding: 20px 14px; }
     .main-header { flex-direction: column; align-items: flex-start; }
-    .gauge-svg { width: 150px; height: 150px; }
-    .value { font-size: 28px; }
 }
 
 @media (max-width: 768px) {
@@ -1708,7 +1710,8 @@ body.ai-resizing, body.ai-resizing #aiPanel { cursor: grabbing !important; }
     .main-header { margin: 0; }
     .main-header::before { display: none; } /* 移动端顶栏已全宽,无需防白缝伪元素 */
 
-    .grid { grid-template-columns: 1fr; padding: 14px; gap: 14px; }
+    .panel { padding: 14px; }
+    .sensor-grid { grid-template-columns: 1fr; gap: 14px; }
 
     .modal { padding: 10px; }
     .modal-content { max-height: calc(100vh - 20px); }
