@@ -49,6 +49,16 @@ DB_CONFIG = {
     "password": os.getenv("DB_PASSWORD", "")        # 数据库密码（空值表示未配置）
 }
 
+# MQTT 设备控制配置。传感器数据仍由 EMQX Webhook 入站，只有设备指令从这里发布。
+MQTT_CONTROL_CONFIG = {
+    "host": os.getenv("MQTT_HOST", "127.0.0.1"),
+    "port": int(os.getenv("MQTT_PORT", "1883")),
+    "username": os.getenv("MQTT_USERNAME", ""),
+    "password": os.getenv("MQTT_PASSWORD", ""),
+    "topic": os.getenv("MQTT_CONTROL_TOPIC", "farm/control/set"),
+    "keepalive": int(os.getenv("MQTT_KEEPALIVE", "30")),
+}
+
 # 日志配置（默认锚定项目根目录下的 logs/webhook.log）
 LOG_FILE_PATH = os.getenv("LOG_FILE_PATH", os.path.join(PROJECT_ROOT, "logs", "webhook.log"))
 

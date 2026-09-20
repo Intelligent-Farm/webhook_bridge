@@ -454,21 +454,24 @@ def ai_ask():
             # ==============================================================================
             # 构造消息列表
             # ==============================================================================
+            # 保留最近三个完整问答，当前问题始终放在历史之后。
+            filtered_history = []
+            pending_user = None
+            for item in history if isinstance(history, list) else []:
+                if not isinstance(item, dict) or not isinstance(item.get('content'), str):
+                    continue
+                if not item['content'].strip():
+                    continue
+                if item.get('role') == 'user':
+                    pending_user = {'role': 'user', 'content': item['content']}
+                elif item.get('role') == 'assistant' and pending_user:
+                    filtered_history.extend([pending_user, {'role': 'assistant', 'content': item['content']}])
+                    pending_user = None
             messages = [
                 {'role': 'system', 'content': SYSTEM_PROMPT},
-                {'role': 'user', 'content': user_prompt}
+                *filtered_history[-6:],
+                {'role': 'user', 'content': user_prompt},
             ]
-
-            # 添加历史对话记录（最多3条）
-            # 过滤掉末尾的 assistant 消息（缺少配对的 user 消息会导致 AI 返回空内容）
-            filtered_history = []
-            for h in history[-3:]:
-                if h.get('role') and h.get('content'):
-                    filtered_history.append(h)
-            # 如果最后一条是 assistant，去掉它（对话结构必须以 user 结尾）
-            while filtered_history and filtered_history[-1].get('role') == 'assistant':
-                filtered_history.pop()
-            messages.extend(filtered_history)
 
             # ==============================================================================
             # Semaphore 并发控制：获取槽位
@@ -553,6 +556,7 @@ def ai_status():
         "data": {
             "configured": has_key,
             "model": AI_CONFIG['model_name'],
-            "base_url": AI_CONFIG['api_base_url']
+            "base_url": AI_CONFIG['api_base_url'],
+            "request_timeout_seconds": AI_CONFIG['timeout'] + 10
         }
     })

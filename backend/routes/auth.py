@@ -31,7 +31,7 @@
 用户认证流程:
     用户访问 → 输入用户名密码验证码 → /auth/login → 验证 → 设置Session → 访问Dashboard
 """
-from flask import Blueprint, request, jsonify, render_template, session, redirect, url_for
+from flask import Blueprint, request, jsonify, session, redirect, url_for
 from werkzeug.security import generate_password_hash, check_password_hash
 from PIL import Image, ImageDraw, ImageFont
 import io
@@ -264,8 +264,8 @@ def logout():
 @auth_bp.route('/login_page')
 def login_page():
     if 'user_id' in session:
-        return redirect(url_for('views.dashboard'))
-    return render_template('login.html')
+        return redirect('/dashboard')
+    return redirect('/login')
 
 
 # ==============================================================================
@@ -275,8 +275,8 @@ def login_page():
 @auth_bp.route('/register_page')
 def register_page():
     if 'user_id' in session:
-        return redirect(url_for('views.dashboard'))
-    return render_template('register.html')
+        return redirect('/dashboard')
+    return redirect('/register')
 
 
 # ==============================================================================

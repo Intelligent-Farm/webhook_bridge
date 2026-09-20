@@ -70,7 +70,9 @@ def _get_raw_connection():
             conn.autocommit = False
             return conn
         # 连接池未初始化，创建单连接（降级模式）
-        return psycopg2.connect(**DB_CONFIG, autocommit=False)
+        conn = psycopg2.connect(**DB_CONFIG)
+        conn.autocommit = False
+        return conn
     except psycopg2.Error as e:
         log_error(f"获取数据库连接失败: {e}")
         raise

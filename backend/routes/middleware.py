@@ -39,48 +39,24 @@ def register_middleware(app):
     """
     注册全局中间件
     
-    将首页路由和 before_request 钩子注册到 Flask 应用实例。
-    
     参数:
         app (Flask): Flask 应用实例
-    
-    注册的路由和钩子:
-        - '/': 首页路由，根据登录状态重定向
-        - before_request: 请求前钩子，进行路由保护检查
-    """
-    
-    # ==============================================================================
-    # 路由: GET /
-    # 功能: 首页路由
-    #根据用户登录状态进行重定向:
-    #   - 已登录(user_id 在 Session 中): 重定向到 Dashboard
-    #   - 未登录: 重定向到登录页面
-    # ==============================================================================
-    @app.route('/')
-    def index():
-        if 'user_id' in session:
-            return redirect(url_for('views.dashboard'))
-        return redirect(url_for('auth.login_page'))
-
-    #请求前钩子 - 路由保护
-    """
-        在每个请求处理前执行，检查请求路径是否需要登录权限。
-        对于受保护的路径，验证用户是否已登录。
-        处理逻辑:
-            1. 设置 Session 为持久化状态(有效期24小时)
-            2. 检查路径是否在白名单中
-            3. 对非白名单路径进行登录状态检查
-            4. API 请求未登录返回 401
-            5. 页面请求未登录重定向到登录页
     """
     @app.before_request
     def before_request():
-        
-        print(f"[DEBUG] request.path = {request.path}")
-        
+        path = request.path
+        session.permanent = True
+
+        # 静态资源与构建文件直接放行
+        if path.startswith('/assets/') or path == '/leaf.svg':
+            return
+
         # 白名单路径列表，无需登录即可访问
         allowed_paths = [
             '/',
+            '/dashboard',
+            '/login',
+            '/register',
             '/auth/login',
             '/auth/register',
             '/auth/captcha',
@@ -88,22 +64,15 @@ def register_middleware(app):
             '/auth/login_page',
             '/auth/register_page',
             '/api/sensor_data',
+            '/api/ranges',
             '/health'
         ]
 
-        path = request.path
-        # 设置会话为持久化，有效期由 PERMANENT_SESSION_LIFETIME 控制
-        session.permanent = True
-
         # 白名单路径直接放行
         if path in allowed_paths:
-                return
+            return
 
-         # 检查是否为受保护路径(API 或 Dashboard)
-        if path.startswith('/api/') or path == '/dashboard':
-            # 验证登录状态
+        # 检查是否为受保护 API 接口
+        if path.startswith('/api/'):
             if 'user_id' not in session:
-                if path.startswith('/api/'):
-                    return jsonify({"code": 401, "message": "请先登录"}), 401
-               # 页面请求重定向到登录页
-                return redirect(url_for('auth.login_page'))
+                return jsonify({"code": 401, "message": "请先登录"}), 401

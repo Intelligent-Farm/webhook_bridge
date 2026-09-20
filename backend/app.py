@@ -36,6 +36,7 @@ Flask 主应用模块 - 智能农场 Webhook 服务器
 import atexit
 import os
 from flask import Flask
+from flask_cors import CORS
 from datetime import timedelta
 
 from core.logger import init_logger
@@ -47,14 +48,20 @@ from routes.ai import ai_bp
 from routes.middleware import register_middleware
 from config import SECRET_KEY
 
-# 项目根目录（backend/ 的上级目录），前端模板与静态资源存放在 ../frontend
+# 项目根目录（backend/ 的上级目录）
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FRONTEND_DIST = os.path.join(PROJECT_ROOT, 'frontend', 'dist')
+FRONTEND_ASSETS = os.path.join(FRONTEND_DIST, 'assets')
 
 app = Flask(
     __name__,
-    template_folder=os.path.join(PROJECT_ROOT, 'frontend', 'templates'),
-    static_folder=os.path.join(PROJECT_ROOT, 'frontend', 'static'),
+    template_folder=FRONTEND_DIST,
+    static_folder=FRONTEND_ASSETS,
+    static_url_path='/assets',
 )
+
+# 允许跨域携带 Cookie (支持 React 本地开发调试)
+CORS(app, supports_credentials=True, origins=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000", "http://127.0.0.1:3000"])
 
 # 设置应用配置，会话加密密钥，用于防 CSRF 攻击
 app.config['SECRET_KEY'] = SECRET_KEY

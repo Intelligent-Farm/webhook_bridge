@@ -33,9 +33,58 @@ from datetime import datetime, timedelta
 from core.logger import log_info, log_warning, log_error
 from core.db import get_db
 from core.sse import add_sse_client, remove_sse_client, broadcast_sse, sse_clients
+from core.ranges import RANGES
+from core.device_control import DEVICE_NAMES, publish_device_command
 
 # 创建 API 蓝图，注册到 Flask 应用
 api_bp = Blueprint('api', __name__)
+
+
+class DuplicateJsonKey(ValueError):
+    """Raised when a command repeats a JSON object key."""
+
+
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise DuplicateJsonKey(key)
+        result[key] = value
+    return result
+
+
+def _parse_device_command(raw_body):
+    try:
+        data = json.loads(raw_body, object_pairs_hook=_unique_json_object)
+    except (json.JSONDecodeError, DuplicateJsonKey, TypeError):
+        return None
+    if type(data) is not dict or set(data) != {'device', 'state'}:
+        return None
+    if data['device'] not in DEVICE_NAMES:
+        return None
+    if type(data['state']) is not int or data['state'] not in (0, 1):
+        return None
+    return data
+
+
+@api_bp.route('/devices/control', methods=['POST'])
+def control_device():
+    """Validate and publish exactly one hardware control command."""
+    if not request.is_json:
+        return jsonify({'code': 400, 'message': '请求体必须是 JSON'}), 400
+    command = _parse_device_command(request.get_data(as_text=True))
+    if command is None:
+        return jsonify({
+            'code': 400,
+            'message': '指令格式无效；device 仅支持 fan/pump/light/valve/relay，state 仅支持数字 0 或 1',
+        }), 400
+    try:
+        publish_device_command(command['device'], command['state'])
+    except Exception as exc:
+        log_error(f"Failed to publish device command: {exc}")
+        return jsonify({'code': 503, 'message': '设备指令发布失败，请检查 MQTT 服务'}), 503
+    log_info(f"Device command published: device={command['device']}, state={command['state']}")
+    return jsonify({'code': 0, 'message': '指令已发布', 'data': command}), 200
 
 
 # ==============================================================================
@@ -204,6 +253,8 @@ def stream():
         add_sse_client(q)
         
         try:
+            # Flush headers immediately; named events are observable by EventSource.
+            yield "event: heartbeat\ndata: {}\n\n"
             # 持续等待新数据，每 25 秒发送心跳防止连接被代理/防火墙关闭
             while True:
                 try:
@@ -211,14 +262,15 @@ def stream():
                     data = q.get(timeout=25)
                     yield f"data: {data}\n\n"
                 except queue.Empty:
-                    # 超时无数据，发送 SSE 注释作为心跳保活
-                    yield ": heartbeat\n\n"
-        except GeneratorExit:
+                    # 心跳与传感器消息分开，不能作为读数送入图表。
+                    yield "event: heartbeat\ndata: {}\n\n"
+        finally:
             # 客户端断开连接时，移除队列
             remove_sse_client(q)
 
     # 返回 SSE 响应，声明内容类型为 text/event-stream
-    return Response(event_stream(), mimetype="text/event-stream")
+    return Response(event_stream(), mimetype="text/event-stream",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 # ==============================================================================
@@ -644,8 +696,8 @@ def trend_data():
                     # 有数据，直接使用
                     padded_rows.append((current_time, *val))
                 else:
-                    # 无数据，用 0.0 填充
-                    padded_rows.append((current_time, *[0.0 for _ in fields]))
+                    # 缺失读数保留为 null，与真实零值区分
+                    padded_rows.append((current_time, *[None for _ in fields]))
                 current_time += step
         else:
             # month/year 粒度的回退处理（缺失数据极少）
@@ -669,7 +721,7 @@ def trend_data():
             # 填充各字段数据
             for idx, f in enumerate(fields):
                 val = row[idx + 1]
-                datasets[f].append(round(float(val), 2) if val is not None else 0.0)
+                datasets[f].append(round(float(val), 2) if val is not None else None)
 
         # 非自定义查询时，限制返回数据量（防止前端渲染压力）
         if not start_str: 
@@ -685,3 +737,13 @@ def trend_data():
         log_error(f"Error in /trend: {e}")
         log_error(traceback.format_exc())
         return jsonify({'error': str(e)}), 500
+
+
+# ==============================================================================
+# 路由: GET /api/ranges
+# 功能: 获取传感器适宜阈值单一数据源定义
+# ==============================================================================
+@api_bp.route('/ranges', methods=['GET'])
+def get_ranges():
+    """返回传感器阈值配置字典，供前端动态判定指标状态与显示文案"""
+    return jsonify({"code": 0, "data": RANGES}), 200
