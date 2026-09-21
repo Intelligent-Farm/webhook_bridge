@@ -144,6 +144,6 @@ export function AssistantCapsule({ onOpen }: { onOpen: () => void }) {
     }}
   >
     <span className="capsule-icon"><Sparkles size={18} /></span>
-    <span><strong>农事助手</strong><small>让数据变成行动</small></span>
+    <span><strong>农事助手</strong></span>
   </button>;
 }

@@ -48,7 +48,6 @@ it('keeps observations in a fixed scrollable rail and opens AI from a capsule', 
 
   const observations = screen.getByRole('region', { name: '环境观察消息' });
   expect(observations.classList.contains('attention-panel-scroll')).toBe(true);
-  expect(screen.queryByRole('heading', { name: '让数据变成行动' })).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: '打开 AI 农事助手' }));
   expect(await screen.findByRole('dialog', { name: 'AI 农事助手' })).toBeTruthy();
