@@ -2,11 +2,11 @@ import { ArrowUpRight, Droplets, FlaskConical, Sprout, Sun, Thermometer, Wind } 
 import { METRICS, formatValue, getSensorStatus, rangeHint } from '../../lib/sensors';
 import type { MetricStat, SensorKey, SensorRangeConfig } from '../../types';
 const icons = { temp: Thermometer, air_humi: Droplets, soil_humi: Sprout, light: Sun, ph: FlaskConical, co2: Wind };
-export function SensorCard({ metric, value, range, stats, selected, onClick }: { metric: SensorKey; value: number | null | undefined; range?: SensorRangeConfig; stats?: MetricStat; selected: boolean; onClick: () => void }) {
+export function SensorCard({ metric, value, range, stats, onClick }: { metric: SensorKey; value: number | null | undefined; range?: SensorRangeConfig; stats?: MetricStat; onClick: () => void }) {
   const meta = METRICS[metric];
   const status = getSensorStatus(value, range);
   const Icon = icons[metric];
-  return <button className={`sensor-card ${selected ? 'selected' : ''}`} onClick={onClick} aria-label={`查看${meta.name}趋势`} aria-pressed={selected}>
+  return <button className="sensor-card" onClick={onClick} aria-label={`查看${meta.name}趋势`}>
     <div className="sensor-top"><span className="metric-icon" style={{ color: meta.color }}><Icon size={20} /></span><ArrowUpRight size={16} className="muted" /></div>
     <div className="metric-name">{meta.name}</div><div className="metric-value">{formatValue(value)}<span>{meta.unit}</span></div>
     <div className={`metric-state state-${status.state}`}><i />{status.text}</div>

@@ -38,7 +38,7 @@ it('loads all six metrics in pairs and reloads the shared interval', async () =>
     return { data: { labels: [], full_labels: [], datasets: {} }, status: 200, statusText: 'OK', headers: {}, config };
   };
   render(<AllTrends live={null} />);
-  await waitFor(() => expect(screen.getAllByText('暂无可展示的数据')).toHaveLength(6));
+  await waitFor(() => expect(screen.getAllByText('暂无数据')).toHaveLength(6));
   expect(requests.map(item => item.params)).toEqual(['temp,air_humi', 'soil_humi,light', 'ph,co2']);
   expect(requests.every(item => item.unit === 'live')).toBe(true);
   await userEvent.selectOptions(screen.getByLabelText('全部趋势时间范围'), 'day');
@@ -56,7 +56,7 @@ it('expands a trend card in place and restores the grid without losing the time 
   expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(1);
   expect(screen.getByRole('heading', { name: /土壤湿度/ })).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull();
-  await userEvent.click(screen.getByRole('button', { name: '返回全部趋势' }));
+  await userEvent.click(screen.getByRole('button', { name: '返回' }));
   expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(6);
   expect((screen.getByLabelText('全部趋势时间范围') as HTMLSelectElement).value).toBe('day');
 });

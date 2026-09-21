@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Droplets, FlaskConical, Power, RadioTower, Sun, Wind } from 'lucide-react';
+import { Droplets, FlaskConical, Power, Sun, Wind } from 'lucide-react';
 import { toast } from 'sonner';
 import { deviceApi } from '../../api/devices';
 import type { DeviceName, DeviceState } from '../../api/devices';
@@ -41,7 +41,7 @@ export function DeviceControlPanel({ onCommand }: { onCommand?: (message: string
   }
 
   return <section className="surface device-control-panel" aria-labelledby="device-control-heading">
-    <header className="section-heading"><div><h2 id="device-control-heading">远程设备</h2><p>通过 MQTT 向温室硬件下发控制指令</p></div><span className="device-channel"><RadioTower size={14} />farm/control/set</span></header>
+    <header className="section-heading"><div><h2 id="device-control-heading">远程设备</h2></div></header>
     <p className="device-notice" aria-live="polite">{notice}</p>
     <div className="device-grid">{devices.map(device => {
       const state = states[device.id];
@@ -54,6 +54,6 @@ export function DeviceControlPanel({ onCommand }: { onCommand?: (message: string
         <button type="button" role="switch" aria-checked={active} aria-label={`${active ? '关闭' : '开启'}${device.label}`} className="device-switch" disabled={pending !== null} onClick={() => void toggle(device.id, device.label)}><span />{busy && <i />}</button>
       </article>;
     })}</div>
-    <footer className="device-footer"><span>每次仅发送一个设备 · state 为数字 0/1</span><span>界面状态表示最近成功下发，不代表硬件回执</span></footer>
+    <footer className="device-footer"><span>界面状态表示最近成功下发，不代表硬件回执</span></footer>
   </section>;
 }

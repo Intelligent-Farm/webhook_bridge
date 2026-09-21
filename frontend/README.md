@@ -46,4 +46,8 @@ npm --prefix frontend run build
 
 ## 代码分工
 
-`api` 固定后端契约，`hooks` 管理数据与连接生命周期，`lib/sensors.ts` 管理展示转换，`pages` 组织页面，`components/dashboard` 分离设备控制、趋势、AI、设置和日志。设备控制由 `/api/devices/control` 发布至 MQTT 主题 `farm/control/set`。阈值只能取自 `/api/ranges`；缺失读数以 null 表示，不能补成零。
+`api` 固定后端契约，`hooks` 管理数据与连接生命周期，`lib/sensors.ts` 管理展示转换，`pages` 组织页面，`components/dashboard` 分离设备控制、趋势、AI、设置和日志。设备控制由 `/api/devices/control` 发布至 MQTT 主题 `farm/control/set`。阈值只能取自 `/api/ranges`；原始缺失读数以 null 表示，统计和 CSV 保留原始语义；趋势图展示层将缺失点绘制为 0，并在悬浮提示中标注“暂无数据”。整段无数据绘制零基线，接口失败单独提示。
+
+### 视觉与动效
+
+趋势图共用 `TrendChart`，使用指标同色渐变面积、独立刻度和主题化提示。卡片、表单、弹窗采用统一圆角和配色。侧栏折叠平滑过渡，拖动时禁用宽度动画；页面和弹窗轻量进入，所有装饰动效遵循 `prefers-reduced-motion`。

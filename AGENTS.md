@@ -86,10 +86,10 @@ webhook_bridge/
    - `useDashboardData` loads `/api/latest`, `/api/stats`, `/api/ranges`, refreshes every 30s, and accepts SSE readings without overwriting newer data with older snapshots.
    - 六张指标卡片展示读数、后端阈值状态和 24h 均值/最低/最高；缺失读数、阈值未知、连接断开与读数过期分别展示。
    - 主页面原趋势区域改为五设备远程控制台，向 `farm/control/set` 发送 `{"device":"fan","state":1}` 形式的单设备指令；只显示最近成功下发状态，不冒充硬件回执。
-   - 点击指标卡片切换至“全部趋势”并直接放大对应指标，保留指标与趋势联动。
+   - 点击指标卡片切换至“全部趋势”并直接放大对应指标，保留指标与趋势联动。卡片不保存选中状态，绿色细边框仅在鼠标悬浮时显示；键盘焦点保留可访问提示。
    - 侧栏“全部趋势”切换整个主面板并同时显示六张图，共用时间范围且默认“实时”，各自独立刻度；点击任意图表卡片会在主面板内放大，再返回六图网格。由于 API 每次最多两个指标，按三组请求。
    - 侧栏支持拖动调宽 200–336px、键盘调宽、双击恢复默认和折叠，保存至 localStorage；手机使用图标侧栏。
-   - AI、日志和设置采用原生 `dialog`，处理焦点、Esc 和背景隔离；AI 入口是可拖动并吸附主面板左右边缘的胶囊，位置保存在 localStorage。桌面端停靠后只露出助手图标，悬浮、聚焦或拖动时展开，触屏端保持完整可点击入口。环境观察栏与主趋势等高，消息过多时栏内独立滚动。全部趋势是主面板视图。日志按用户保存在浏览器，最多 200 条。
+   - AI、日志和设置采用原生 `dialog`，处理焦点、Esc 和背景隔离；AI 入口是可拖动并吸附主面板左右边缘的胶囊，位置保存在 localStorage。桌面端停靠后只露出助手图标，悬浮、聚焦或拖动时展开，触屏端保持完整可点击入口。环境观察栏与远程设备控制栏等高，消息过多时栏内独立滚动。全部趋势是主面板视图。日志按用户保存在浏览器，最多 200 条。
 
 ### Auth & Middleware
 
@@ -149,7 +149,7 @@ The `/api/trend` endpoint supports preset intervals with automatic bucket select
 
 For custom dates, bucket size adjusts automatically: 2+ days = hourly, >60 days = daily, otherwise = minute.
 
-Missing buckets are null-filled in Python (`padded_rows`); charts show gaps instead of false zero readings. Actual zero measurements remain zero.
+Missing buckets remain null-filled in Python (`padded_rows`). The shared frontend `TrendChart` fills missing values with 0 for chart presentation only, preserving raw data and CSV semantics. Tooltips label missing values as “暂无数据”; actual measured zeros remain distinguishable. An empty successful response shows a zero baseline; request failures show an error instead.
 
 Note: month/year buckets use `date_trunc()`, all others use `time_bucket()` — which requires the TimescaleDB extension on PostgreSQL.
 
@@ -180,10 +180,19 @@ Note: `sensor_data.time` uses `to_timestamp()` conversion from Unix timestamp on
 
 - **React 19 + TypeScript + Vite**：SPA 与按功能懒加载，全面替代 Jinja2 页面。
 - **Tailwind CSS v4 + CSS 语义令牌**：白色/鼠尾草绿为默认主题，可切换深色；本地字体，不依赖 Google Fonts。
-- **Recharts**：独立刻度折线图、空值断点、SSE 实时追加。
+- **Recharts**：共用 `components/dashboard/TrendChart.tsx`，独立刻度平滑曲线、曲线同色渐变面积、缺失点展示为 0、SSE 实时追加。
 - **原生 dialog**：模态焦点管理与键盘访问；当前未安装 shadcn/ui，文档不可将其描述为已实现。
 - **Flask Cookie Session**：开发由 Vite 代理 `/api`、`/auth`，生产由 Flask 同源托管。
 - 使用与验证详情见 `frontend/README.md`。测试预览位于 `backend/tests/preview_server.py`，不可用于生产部署。
+
+### Frontend Visual & Interaction Guidelines
+
+- 保持白色／鼠尾草绿与对应深色主题；卡片、按钮、输入框、弹窗、图表悬浮提示统一使用 CSS 语义令牌、圆角和阴影。
+- 导航选中项只用浅色背景与文字颜色强调，不添加左侧竖线或 `inset` 阴影。
+- 全部趋势及放大视图的时间选择、刷新、返回按钮直接排列，不添加包裹工具栏的长条背景和边框。
+- 界面保持精简：侧栏底部说明卡片已删除；设备面板不显示 MQTT 说明、主题标签／图标、单设备与 state 格式说明；页脚不显示数据来源及刷新周期说明；全部趋势不显示六指标／独立刻度／补零说明长句。缺失值提示只显示“暂无数据”，不显示“按 0 展示”。
+- 全局 Sonner 通知跟随明暗主题，先展开展示，约 3.8 秒后收起消失，关闭按钮位于提示框内部右侧。
+- 侧栏折叠／展开使用宽度过渡，拖动调宽时禁用过渡；页面、弹窗进入和卡片悬浮使用轻量动效。遵循 `prefers-reduced-motion`，实时数据更新不反复播放曲线动画。
 
 ### Frontend Development & Build
 
