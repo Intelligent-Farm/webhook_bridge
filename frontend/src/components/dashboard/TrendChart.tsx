@@ -4,12 +4,12 @@ import { chartTick, formatTime, formatValue, METRICS } from '../../lib/sensors';
 import type { TrendRow } from '../../lib/sensors';
 import type { SensorKey, TrendInterval } from '../../types';
 
-// Only the chart presentation fills missing readings; source data and CSV stay unchanged.
+// Missing readings remain gaps; never synthesize zero measurements.
 export function chartRows(rows: TrendRow[], fields: SensorKey[]) {
   return rows.map(row => ({
     ...row,
     missing: fields.filter(key => row[key] == null || !Number.isFinite(row[key])),
-    ...Object.fromEntries(fields.map(key => [key, row[key] == null || !Number.isFinite(row[key]) ? 0 : row[key]])),
+    ...Object.fromEntries(fields.map(key => [key, row[key] == null || !Number.isFinite(row[key]) ? null : row[key]])),
   }));
 }
 
@@ -37,17 +37,17 @@ export function TrendChart({ rows, fields, unit, expanded = false }: { rows: Tre
         <CartesianGrid vertical={false} stroke="hsl(var(--border))" strokeOpacity={0.65} strokeDasharray="3 6" />
         <XAxis dataKey="time" tickFormatter={value => chartTick(String(value), unit)} minTickGap={48} tickMargin={10} axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} />
         {fields.map((key, index) => <YAxis key={key} yAxisId={key} orientation={index ? 'right' : 'left'} domain={[0, 'auto']} padding={{ top: 12, bottom: 3 }} tickCount={5} tickFormatter={value => Number(value).toLocaleString('zh-CN', { notation: 'compact', maximumFractionDigits: 1 })} tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} />)}
-        <Tooltip cursor={{ stroke: 'hsl(var(--muted-foreground) / .4)', strokeDasharray: '4 4' }} content={({ active, payload, label }) => active && payload?.length ? <div className="trend-tooltip">
+        <Tooltip filterNull={false} cursor={{ stroke: 'hsl(var(--muted-foreground) / .4)', strokeDasharray: '4 4' }} content={({ active, payload, label }) => active && payload?.length ? <div className="trend-tooltip">
           <time>{formatTime(String(label))}</time>
           {fields.map(key => {
             const row = payload[0]?.payload as (typeof data)[number] | undefined;
             const missing = row?.missing.includes(key);
-            return <div key={key}><span className="trend-legend-dot" style={{ background: METRICS[key].color }} /><span>{METRICS[key].name}</span><strong>{formatValue(row?.[key])} <small>{METRICS[key].unit}</small></strong>{missing && <small className="trend-missing">暂无数据</small>}</div>;
+            return <div key={key}><span className="trend-legend-dot" style={{ background: METRICS[key].color }} /><span>{METRICS[key].name}</span><strong>{formatValue(missing ? null : row?.[key])} <small>{METRICS[key].unit}</small></strong>{missing && <small className="trend-missing">暂无数据</small>}</div>;
           })}
         </div> : null} />
-        {fields.map(key => <Area key={key} yAxisId={key} dataKey={key} type="monotone" stroke={METRICS[key].color} strokeWidth={2.5} fill={`url(#${id}-${key})`} fillOpacity={1} dot={data.length === 1 ? { r: 3, fill: METRICS[key].color } : false} activeDot={{ r: 5, stroke: 'hsl(var(--card))', strokeWidth: 3 }} isAnimationActive={false} />)}
+        {fields.map(key => <Area key={key} yAxisId={key} dataKey={key} type="monotone" connectNulls={false} stroke={METRICS[key].color} strokeWidth={2.5} fill={`url(#${id}-${key})`} fillOpacity={1} dot={data.length === 1 ? { r: 3, fill: METRICS[key].color } : false} activeDot={{ r: 5, stroke: 'hsl(var(--card))', strokeWidth: 3 }} isAnimationActive={false} />)}
       </AreaChart>
     </ResponsiveContainer>
-    {!rows.length && <span className="trend-zero-note">暂无数据</span>}
+    {data.every(row => fields.every(key => row.missing.includes(key))) && <span className="trend-empty-note">暂无数据</span>}
   </div>;
 }

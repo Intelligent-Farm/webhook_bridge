@@ -525,7 +525,7 @@ select { cursor: pointer; }
 .all-trends-toolbar select { padding: 8px 12px; font-size: 12px; }
 .mini-chart { height: 240px; margin-top: 8px; }
 .trend-plot { position: relative; height: 100%; width: 100%; min-width: 0; }
-.trend-zero-note { position: absolute; top: 8px; right: 14px; color: hsl(var(--muted-foreground)); font-size: 10px; pointer-events: none; }
+.trend-empty-note { position: absolute; top: 8px; right: 14px; color: hsl(var(--muted-foreground)); font-size: 10px; pointer-events: none; }
 .trend-tooltip { min-width: 190px; max-width: 300px; padding: 12px 14px; border: 1px solid hsl(var(--border)); border-radius: var(--radius-surface); background: hsl(var(--card) / .96); color: hsl(var(--foreground)); box-shadow: 0 10px 32px hsl(155 25% 5% / .13); backdrop-filter: blur(12px); }
 .trend-tooltip time { display: block; margin-bottom: 9px; font-size: 10px; color: hsl(var(--muted-foreground)); }
 .trend-tooltip > div { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; }

@@ -149,7 +149,7 @@ The `/api/trend` endpoint supports preset intervals with automatic bucket select
 
 For custom dates, bucket size adjusts automatically: 2+ days = hourly, >60 days = daily, otherwise = minute.
 
-Missing buckets remain null-filled in Python (`padded_rows`). The shared frontend `TrendChart` fills missing values with 0 for chart presentation only, preserving raw data and CSV semantics. Tooltips label missing values as “暂无数据”; actual measured zeros remain distinguishable. An empty successful response shows a zero baseline; request failures show an error instead.
+Missing buckets remain null-filled in Python (`padded_rows`). The shared frontend `TrendChart` preserves missing points as null with connectNulls={false}, leaving gaps in both the curve and gradient fill. Missing values are never replaced with zeros, preserving raw data and CSV semantics. Tooltips label missing values as “暂无数据”; actual measured zeros remain distinguishable. An empty successful response shows “暂无数据” without a zero baseline; request failures show an error instead.
 
 Note: month/year buckets use `date_trunc()`, all others use `time_bucket()` — which requires the TimescaleDB extension on PostgreSQL.
 
@@ -180,7 +180,7 @@ Note: `sensor_data.time` uses `to_timestamp()` conversion from Unix timestamp on
 
 - **React 19 + TypeScript + Vite**：SPA 与按功能懒加载，全面替代 Jinja2 页面。
 - **Tailwind CSS v4 + CSS 语义令牌**：白色/鼠尾草绿为默认主题，可切换深色；本地字体，不依赖 Google Fonts。
-- **Recharts**：共用 `components/dashboard/TrendChart.tsx`，独立刻度平滑曲线、曲线同色渐变面积、缺失点展示为 0、SSE 实时追加。
+- **Recharts**：共用 `components/dashboard/TrendChart.tsx`，独立刻度平滑曲线、曲线同色渐变面积、缺失点断开曲线及填充、整段无有效读数显示“暂无数据”且不补零、SSE 实时追加。
 - **原生 dialog**：模态焦点管理与键盘访问；当前未安装 shadcn/ui，文档不可将其描述为已实现。
 - **Flask Cookie Session**：开发由 Vite 代理 `/api`、`/auth`，生产由 Flask 同源托管。
 - 使用与验证详情见 `frontend/README.md`。测试预览位于 `backend/tests/preview_server.py`，不可用于生产部署。
