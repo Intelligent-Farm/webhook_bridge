@@ -34,7 +34,7 @@ afterEach(() => {
 
 function renderDashboard() {
   apiClient.defaults.adapter = async config => ({
-    data: { code: 0, data: { configured: false, model: '', base_url: '' } },
+    data: { code: 0, data: config.url === '/api/alerts/summary' ? { unconfirmed: 0, active_metrics: [], csrf_token: 'token' } : { configured: false, model: '', base_url: '' } },
     status: 200,
     statusText: 'OK',
     headers: {},

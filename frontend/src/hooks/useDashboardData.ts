@@ -5,8 +5,9 @@ import { errorMessage } from '../lib/errors';
 import { timestamp } from '../lib/sensors';
 import { useSensorStream } from './useSensorStream';
 import type { SensorData, SensorStats, RangesMap } from '../types';
+import type { AlertStreamEvent } from '../types/alerts';
 
-export function useDashboardData(onReading: (data: SensorData) => void) {
+export function useDashboardData(onReading: (data: SensorData) => void, onAlerts?: (event: AlertStreamEvent) => void, onConnect?: () => void) {
   const [latest, setLatest] = useState<SensorData | null>(null);
   const [stats, setStats] = useState<SensorStats>({});
   const [ranges, setRanges] = useState<Partial<RangesMap>>({});
@@ -16,7 +17,7 @@ export function useDashboardData(onReading: (data: SensorData) => void) {
   const accept = useCallback((data: SensorData) => {
     setLatest(previous => previous && timestamp(previous.time) > timestamp(data.time) ? previous : data);
   }, []);
-  const stream = useSensorStream({ onMessage: data => { accept(data); onReading(data); } });
+  const stream = useSensorStream({ onMessage: data => { accept(data); onReading(data); }, onAlerts, onConnect });
   const refresh = useCallback(async () => {
     controller.current?.abort();
     const request = new AbortController();

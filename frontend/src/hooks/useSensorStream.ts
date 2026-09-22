@@ -1,18 +1,24 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { SensorData } from '../types';
+import type { AlertStreamEvent } from '../types/alerts';
 
 export type ConnectionStatus = 'connected' | 'connecting' | 'disconnected';
 interface UseSensorStreamOptions {
   onMessage?: (data: SensorData) => void;
+  onAlerts?: (event: AlertStreamEvent) => void;
+  onConnect?: () => void;
   enabled?: boolean;
 }
 
-export function useSensorStream({ onMessage, enabled = true }: UseSensorStreamOptions = {}) {
+export function useSensorStream({ onMessage, onAlerts, onConnect, enabled = true }: UseSensorStreamOptions = {}) {
   const [liveData, setLiveData] = useState<SensorData | null>(null);
   const [status, setStatus] = useState<ConnectionStatus>('disconnected');
   const [lastHeartbeat, setLastHeartbeat] = useState<Date | null>(null);
   const [generation, setGeneration] = useState(0);
   const onMessageRef = useRef(onMessage);
+  const onAlertsRef = useRef(onAlerts);
+  const onConnectRef = useRef(onConnect);
+  useEffect(() => { onAlertsRef.current = onAlerts; onConnectRef.current = onConnect; }, [onAlerts, onConnect]);
   useEffect(() => { onMessageRef.current = onMessage; }, [onMessage]);
   const reconnect = useCallback(() => setGeneration(value => value + 1), []);
 
@@ -33,6 +39,7 @@ export function useSensorStream({ onMessage, enabled = true }: UseSensorStreamOp
       if (source) {
         source.onopen = source.onmessage = source.onerror = null;
         source.removeEventListener('heartbeat', heartbeat);
+        source.removeEventListener('alerts', alerts);
         source.close();
         source = null;
       }
@@ -54,6 +61,14 @@ export function useSensorStream({ onMessage, enabled = true }: UseSensorStreamOp
       setLastHeartbeat(new Date());
       armWatchdog();
     };
+    const alerts = (event: Event) => {
+      if (disposed) return;
+      heartbeat();
+      try {
+        const payload = JSON.parse((event as MessageEvent).data);
+        if (payload && Array.isArray(payload.notifications)) onAlertsRef.current?.(payload);
+      } catch { /* A malformed invalidation must never become a sensor reading. */ }
+    };
     const connect = () => {
       if (disposed) return;
       close();
@@ -62,8 +77,9 @@ export function useSensorStream({ onMessage, enabled = true }: UseSensorStreamOp
       source = current;
       // Also detects a connection attempt that never reaches onopen.
       armWatchdog();
-      current.onopen = heartbeat;
+      current.onopen = () => { heartbeat(); onConnectRef.current?.(); };
       current.addEventListener('heartbeat', heartbeat);
+      current.addEventListener('alerts', alerts);
       current.onmessage = event => {
         if (disposed || source !== current) return;
         heartbeat();

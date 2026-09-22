@@ -45,6 +45,7 @@ from routes.api import api_bp
 from routes.views import views_bp
 from routes.auth import auth_bp
 from routes.ai import ai_bp
+from routes.alerts import alerts_bp
 from routes.middleware import register_middleware
 from config import SECRET_KEY
 
@@ -82,6 +83,7 @@ app.register_blueprint(api_bp, url_prefix='/api')
 app.register_blueprint(views_bp, url_prefix='/')
 app.register_blueprint(auth_bp, url_prefix='/auth')
 app.register_blueprint(ai_bp, url_prefix='/api/ai')
+app.register_blueprint(alerts_bp, url_prefix='/api/alerts')
 
 # 注册全局中间件（路由保护、登录状态检查等）
 register_middleware(app)
