@@ -36,17 +36,20 @@ Install dependencies: `pip install -r backend/requirements.txt` (project include
 ```
 webhook_bridge/
 ├── backend/                     # Flask 后端
-│   ├── app.py                # Entry: init logger + DB pool, register 4 blueprints + middleware; serves ../frontend/dist/assets
+│   ├── app.py                # Entry: init logger + DB pool, register blueprints + middleware; serves ../frontend/dist/assets
 │   ├── config.py             # All config from .env via python-dotenv (DB_CONFIG, AI_CONFIG, SECRET_KEY); .env/logs anchored to project root
 │   ├── core/
 │   │   ├── db.py            # psycopg2 SimpleConnectionPool (min 1 / max 10), per-request conn via Flask g
 │   │   ├── device_control.py # 串行发布严格单设备 MQTT 控制指令（QoS 1）
+│   │   ├── alert_engine.py   # 持续超限/恢复/升级的纯状态机
+│   │   ├── alert_store.py    # 告警、计时状态、规则与共同确认的 PostgreSQL 持久化和行锁
 │   │   ├── sse.py           # SSE client queue registry + broadcast_sse()
 │   │   ├── ranges.py        # 传感器阈值 band 表单一数据源（AI 提示词 + window.RANGES 注入共用）
 │   │   └── logger.py        # Console + rotating-file logging; log_info/log_warning/log_error helpers
 │   ├── routes/
 │   │   ├── api.py           # Sensor ingestion, SSE stream, latest/stats/trend/export queries
 │   │   ├── ai.py            # AI farming assistant (SYSTEM_PROMPT, concurrency control)
+│   │   ├── alerts.py        # 告警列表/详情/摘要/共同确认/规则；写入带 CSRF 与版本校验
 │   │   ├── auth.py          # Login/register/logout, PIL captcha, profile & password management
 │   │   ├── middleware.py    # Global before_request login check (whitelist) + root redirect
 │   │   └── views.py         # /dashboard page + /health
@@ -97,6 +100,18 @@ webhook_bridge/
 - Session cookie carries `session['user_id']` (permanent, 24h lifetime); unauthenticated private API requests get 401; React redirects unauthenticated dashboard users to `/login`
 - Login/register require a 4-char PIL-generated captcha image stored in session (case-insensitive check, consumed on use)
 - Passwords hashed with `werkzeug.security.generate_password_hash`
+
+### Alert Center
+
+- 首次部署需运行 `python backend/init_alerts.py`（幂等增量建表），然后重启 Flask；上报与告警同一事务提交。
+- 六指标默认持续超限60秒触发、连续正常30秒恢复，一般/严重复用 `core/ranges.py`。规则按指标启停、设置1–86400秒，不编辑阈值。
+- 时间连续性同时检查源时间和接收时间；间隔或过期超过35秒重置未完成计时，重复/乱序不推进，未来超过5秒不参与判断。缺失/断流不能恢复已有告警。
+- 同指标同方向异常合并，严重持续达标后升级并重新待确认；正常达标恢复。已确认不等于恢复。已登录用户共同确认和修改规则，保存人员/时间/备注与变更记录。
+- 规则行锁统一序列化上报、规则和确认写入；`version`防止旧确认覆盖升级、旧规则覆盖新设置。确认人保留首次结果。
+- 侧栏全部趋势下有告警中心，顶栏连接和主题间有铃铛，环境观察有快捷入口；待确认计数包括已恢复记录。详情、确认和规则使用原生dialog。告警时段链接扩展AllTrends的自定义日期参数，默认仍实时。
+- SSE新增`alerts`命名事件，不能送入传感器数据；首次加载静默，实时按id/version去重通知，15秒/重连/可见时查询补偿。现有SSE仅单进程广播，多进程下靠查询同步。
+- `GET /api/alerts`、`/summary`、`/<id>`、`/rules`；`POST /api/alerts/<id>/ack`；`PUT /api/alerts/rules`。所有告警API鉴权，写入另验`X-Alert-CSRF`。
+- 后端测试 `test_alert_engine.py`/`test_alert_routes.py`；真实数据库测试 `test_alert_database.py` 仅显式提供 `ALERT_TEST_DSN` 才执行，独立schema自动清理。
 
 ### AI Assistant (`/api/ai/ask`)
 

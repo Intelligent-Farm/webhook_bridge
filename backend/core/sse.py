@@ -20,6 +20,7 @@ SSE (Server-Sent Events) 是一种服务器向客户端推送数据的技术，
     5. 客户端断开连接时，队列从列表中移除
 """
 import queue
+import json
 
 # SSE 客户端队列列表，每个队列对应一个客户端连接
 # 当有新数据时，遍历此列表将数据放入每个客户端的队列中
@@ -62,3 +63,8 @@ def broadcast_sse(data_str):
         except queue.Full:
             # 队列已满，跳过此客户端（数据可能已过期）
             pass
+
+
+def broadcast_alerts(notifications):
+    """Named invalidation event, never interpreted as a sensor reading."""
+    broadcast_sse(('alerts', json.dumps({'notifications': notifications}, ensure_ascii=False)))

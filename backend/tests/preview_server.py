@@ -15,6 +15,7 @@ from flask import Flask, Response, jsonify, redirect, request, session
 from routes.views import views_bp, FRONTEND_DIST
 from routes.auth import auth_bp
 from core.ranges import RANGES
+from preview_alerts import fixture as alert_fixture
 
 app = Flask(__name__, static_folder=str(Path(FRONTEND_DIST) / 'assets'), static_url_path='/assets')
 app.secret_key = 'isolated-preview-only'
@@ -38,12 +39,21 @@ def fixtures():
         return jsonify(code=503, message='测试预览不修改真实账户，请在正式服务中操作'), 503
     if path.startswith('/api/') and 'user_id' not in session:
         return jsonify(code=401, message='请先登录'), 401
+    if path.startswith('/api/alerts'):
+        return alert_fixture()
     if path == '/api/latest': return jsonify(reading())
     if path == '/api/stats': return jsonify({key: dict(avg=val, min=round(val * .85, 1), max=round(val * 1.15, 1)) for key, val in values.items()})
     if path == '/api/ranges': return jsonify(code=0, data=RANGES)
     if path == '/api/trend':
         fields = request.args.get('params', 'temp').split(',')[:2]
-        labels = [(datetime.now() - timedelta(minutes=5 * (59-i))).strftime('%Y-%m-%d %H:%M:%S') for i in range(60)]
+        if request.args.get('start') and request.args.get('end'):
+            start = datetime.fromisoformat(request.args['start'].replace('Z', '+00:00'))
+            end = datetime.fromisoformat(request.args['end'].replace('Z', '+00:00'))
+            if start.tzinfo is not None:
+                start, end = datetime.fromtimestamp(start.timestamp()), datetime.fromtimestamp(end.timestamp())
+            labels = [(start + (end - start) * i / 59).strftime('%Y-%m-%d %H:%M:%S') for i in range(60)]
+        else:
+            labels = [(datetime.now() - timedelta(minutes=5 * (59-i))).strftime('%Y-%m-%d %H:%M:%S') for i in range(60)]
         datasets = {key: [round(values[key] * (1 + .08 * math.sin(i / 7) + .025 * math.sin(i / 2)), 1) for i in range(60)] for key in fields}
         return jsonify(labels=labels, full_labels=labels, datasets=datasets)
     if path == '/api/export':
@@ -56,6 +66,7 @@ def fixtures():
             yield 'event: heartbeat\ndata: {}\n\n'
             while True:
                 yield f'data: {json.dumps(reading())}\n\n'
+                yield 'event: alerts\ndata: {"notifications":[]}\n\n'
                 time.sleep(5)
         return Response(stream(), mimetype='text/event-stream', headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
     if path == '/api/ai/status': return jsonify(code=0, data=dict(configured=True, model='preview', base_url='', request_timeout_seconds=130))

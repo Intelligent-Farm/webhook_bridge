@@ -13,7 +13,7 @@ from routes.api import api_bp
 from routes.ai import ai_bp
 from routes.views import views_bp, FRONTEND_DIST
 from routes.middleware import register_middleware
-from core.sse import sse_clients
+from core.sse import sse_clients, broadcast_alerts
 
 
 class FrontendContracts(unittest.TestCase):
@@ -113,6 +113,48 @@ class FrontendContracts(unittest.TestCase):
             response = self.client.get('/api/trend?unit=custom&params=temp&start=2026-09-19T12:00&end=2026-09-19T12:02')
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json['datasets']['temp'], [0.0, None, None])
+
+    def test_alert_trend_link_converts_utc_to_database_timestamp_zone(self):
+        self.login()
+        with patch('routes.api.get_db') as get_db:
+            cur = get_db.return_value.cursor.return_value
+            cur.fetchone.return_value = (datetime(2026, 9, 22, 12, 0), datetime(2026, 9, 22, 12, 2))
+            cur.fetchall.return_value = [(datetime(2026, 9, 22, 12, 0), 30)]
+            response = self.client.get('/api/trend', query_string=dict(unit='custom', params='temp', start='2026-09-22T04:00:00Z', end='2026-09-22T04:02:00Z'))
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json['datasets']['temp'], [30.0, None, None])
+            self.assertEqual(response.json['full_labels'][0], '2026-09-22 12:00')
+
+    def test_alert_invalidation_is_a_named_event_not_sensor_data(self):
+        self.login()
+        response = self.client.get('/api/stream', buffered=False)
+        next(response.response)
+        broadcast_alerts([dict(id=1, metric='temp', level='warning', version=1)])
+        chunk = next(response.response).decode()
+        self.assertTrue(chunk.startswith('event: alerts\ndata: '))
+        self.assertIn('"notifications"', chunk)
+        response.close()
+        self.assertEqual(sse_clients, [])
+
+    def test_ingestion_commits_alert_state_before_broadcasting(self):
+        reading = dict(time=1780000000, temp=30)
+        order = []
+        with patch('routes.api.get_db') as db, patch('routes.api.process_reading') as process, patch('routes.api.broadcast_sse') as sensor, patch('routes.api.broadcast_alerts') as alerts:
+            process.side_effect = lambda *_: order.append('evaluate') or []
+            db.return_value.commit.side_effect = lambda: order.append('commit')
+            sensor.side_effect = lambda *_: order.append('sensor')
+            alerts.side_effect = lambda *_: order.append('alerts')
+            result = self.client.post('/api/sensor_data', json=reading)
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(order, ['evaluate', 'commit', 'sensor', 'alerts'])
+
+    def test_ingestion_does_not_commit_or_broadcast_on_alert_storage_failure(self):
+        with patch('routes.api.get_db') as db, patch('routes.api.process_reading', side_effect=RuntimeError('test failure')), patch('routes.api.broadcast_sse') as sensor, patch('routes.api.broadcast_alerts') as alerts, patch('routes.api.log_error'):
+            result = self.client.post('/api/sensor_data', json=dict(time=1780000000, temp=30))
+            self.assertEqual(result.status_code, 500)
+            db.return_value.commit.assert_not_called()
+            sensor.assert_not_called()
+            alerts.assert_not_called()
 
 
 if __name__ == '__main__':

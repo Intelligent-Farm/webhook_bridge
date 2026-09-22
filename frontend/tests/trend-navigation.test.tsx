@@ -8,7 +8,7 @@ vi.mock('../src/hooks/useDashboardData', () => ({ useDashboardData: () => ({ lat
 const adapter = apiClient.defaults.adapter;
 afterEach(() => { cleanup(); apiClient.defaults.adapter = adapter; });
 it('opens all trends inside main with active navigation and returns to overview', async () => {
-  apiClient.defaults.adapter = async config => ({ data: { labels: [], full_labels: [], datasets: {} }, status: 200, statusText: 'OK', headers: {}, config });
+  apiClient.defaults.adapter = async config => ({ data: config.url === '/api/alerts/summary' ? { code: 0, data: { unconfirmed: 0, active_metrics: [], csrf_token: 'token' } } : { labels: [], full_labels: [], datasets: {} }, status: 200, statusText: 'OK', headers: {}, config });
   render(<ThemeProvider><Dashboard /></ThemeProvider>);
   fireEvent.click(screen.getByRole('button', { name: '全部趋势', exact: true }));
   const heading = await screen.findByRole('heading', { name: '全部环境趋势' });
@@ -22,7 +22,7 @@ it('opens all trends inside main with active navigation and returns to overview'
 });
 
 it('opens the matching enlarged trend when a sensor card is selected', async () => {
-  apiClient.defaults.adapter = async config => ({ data: { labels: [], full_labels: [], datasets: {} }, status: 200, statusText: 'OK', headers: {}, config });
+  apiClient.defaults.adapter = async config => ({ data: config.url === '/api/alerts/summary' ? { code: 0, data: { unconfirmed: 0, active_metrics: [], csrf_token: 'token' } } : { labels: [], full_labels: [], datasets: {} }, status: 200, statusText: 'OK', headers: {}, config });
   render(<ThemeProvider><Dashboard /></ThemeProvider>);
 
   fireEvent.click(screen.getByRole('button', { name: '查看土壤湿度趋势' }));

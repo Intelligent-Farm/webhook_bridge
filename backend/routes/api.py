@@ -32,7 +32,9 @@ from datetime import datetime, timedelta
 
 from core.logger import log_info, log_warning, log_error
 from core.db import get_db
-from core.sse import add_sse_client, remove_sse_client, broadcast_sse, sse_clients
+from core.sse import add_sse_client, remove_sse_client, broadcast_sse, broadcast_alerts, sse_clients
+from core.alert_store import process_reading
+from core.alert_engine import finite_number
 from core.ranges import RANGES
 from core.device_control import DEVICE_NAMES, publish_device_command
 
@@ -175,9 +177,14 @@ def handle_sensor_data():
         log_info(f"Extracted fields: {extracted_data}")
 
         # 校验时间戳字段是否存在
-        if timestamp_unix is None:
+        if not finite_number(timestamp_unix):
             log_warning("Missing 'time' field in payload, cannot insert")
-            return jsonify({"code": 400, "message": "Missing 'time' field"}), 400
+            return jsonify({"code": 400, "message": "time 必须为有效 Unix 时间戳"}), 400
+
+        try:
+            reading_time = datetime.fromtimestamp(timestamp_unix).isoformat()
+        except (ValueError, OverflowError, OSError):
+            return jsonify(code=400, message='time 超出有效范围'), 400
 
         # 连接数据库并插入数据
         conn = get_db()
@@ -190,6 +197,7 @@ def handle_sensor_data():
         """
         params = (timestamp_unix, temp, air_humi, soil_humi, light, ph, co2)
         cur.execute(insert_sql, params)
+        notifications = process_reading(conn, {**payload, 'time': timestamp_unix})
         conn.commit()
         
         cur.close()
@@ -197,7 +205,7 @@ def handle_sensor_data():
 
         # 推送新数据到所有在线的 SSE 客户端（实时更新前端）
         push_data = {
-            'time': datetime.fromtimestamp(timestamp_unix).isoformat() if timestamp_unix else datetime.now().isoformat(),
+            'time': reading_time,
             'temp': temp,
             'air_humi': air_humi,
             'soil_humi': soil_humi,
@@ -207,6 +215,7 @@ def handle_sensor_data():
         }
         push_str = json.dumps(push_data, ensure_ascii=False)
         broadcast_sse(push_str)
+        broadcast_alerts(notifications)
 
         # 记录成功日志
         log_info(f"Data inserted successfully: temp={temp}, air_humi={air_humi}, time={timestamp_unix}")
@@ -260,7 +269,10 @@ def stream():
                 try:
                     # 阻塞等待数据，超时 25 秒则发送心跳
                     data = q.get(timeout=25)
-                    yield f"data: {data}\n\n"
+                    if isinstance(data, tuple):
+                        yield f"event: {data[0]}\ndata: {data[1]}\n\n"
+                    else:
+                        yield f"data: {data}\n\n"
                 except queue.Empty:
                     # 心跳与传感器消息分开，不能作为读数送入图表。
                     yield "event: heartbeat\ndata: {}\n\n"
@@ -555,15 +567,21 @@ def trend_data():
         try:
             # 解析时间字符串（兼容多种格式）
             def parse_dt(s):
-                # 移除时区信息，统一处理
-                s = s.replace('Z', '').split('+')[0].replace('T', ' ').split('.')[0]
-                # 如果只有16位（缺少秒），补全秒
-                if len(s) == 16:
-                    s += ':00'
-                return datetime.strptime(s, '%Y-%m-%d %H:%M:%S')
+                return datetime.fromisoformat(s.replace('Z', '+00:00'))
 
             start_date = parse_dt(start_str)
             end_date = parse_dt(end_str) if end_str else now
+            if start_date.tzinfo is not None or end_date.tzinfo is not None:
+                # sensor_data.time is TIMESTAMP; ingestion casts to_timestamp()
+                # using the database session zone, not the browser/server zone.
+                zone_cur = get_db().cursor()
+                try:
+                    zone_cur.execute('SELECT %s::timestamptz::timestamp, %s::timestamptz::timestamp', (start_date, end_date))
+                    start_date, end_date = zone_cur.fetchone()
+                finally:
+                    zone_cur.close()
+            if end_date < start_date:
+                return jsonify(error='开始时间不能晚于结束时间'), 400
             
             # 根据时间跨度自动选择粒度
             delta = end_date - start_date
@@ -580,6 +598,9 @@ def trend_data():
             limit = 1000
         except ValueError:
             return jsonify({'error': 'invalid date format'}), 400
+        except Exception:
+            log_error('Failed to normalize custom trend dates')
+            return jsonify(error='趋势服务暂不可用'), 503
     else:
         # 使用预设时间范围
         intervals = {
