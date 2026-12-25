@@ -84,3 +84,34 @@ it('cancels the one-shot timeout immediately once ACK arrives and never warns la
   expect(screen.getByText('硬件已确认：开启')).toBeTruthy();
   expect(screen.queryByText('未收到硬件回执')).toBeNull();
 });
+
+it('opens the device control history modal and filters persisted records', async () => {
+  const seenParams: Array<Record<string, unknown> | undefined> = [];
+  if (!HTMLDialogElement.prototype.showModal) {
+    HTMLDialogElement.prototype.showModal = function showModal() { this.setAttribute('open', ''); };
+    HTMLDialogElement.prototype.close = function close() { this.removeAttribute('open'); };
+  }
+  apiClient.defaults.adapter = async config => {
+    if (config.url === '/api/devices/history') {
+      seenParams.push(config.params as Record<string, unknown> | undefined);
+      const rows = config.params?.device === 'pump'
+        ? [{ id: 3, created_at: '2026-12-26T00:20:00', device: 'pump', event_type: 'ack', state: 1, ok: false, actor: 'hardware' }]
+        : [
+            { id: 2, created_at: '2026-12-26T00:15:01', device: 'fan', event_type: 'ack', state: 1, ok: true, actor: 'hardware' },
+            { id: 1, created_at: '2026-12-26T00:15:00', device: 'fan', event_type: 'command', state: 1, ok: null, actor: 'dean3002' },
+          ];
+      return { data: { code: 0, data: rows }, status: 200, statusText: 'OK', headers: {}, config };
+    }
+    return { data: { code: 0, data: {} }, status: 200, statusText: 'OK', headers: {}, config };
+  };
+
+  render(<DeviceControlPanel />);
+  await userEvent.click(screen.getByRole('button', { name: '控制记录' }));
+
+  await waitFor(() => expect(screen.getByText('通风风机 · 硬件已确认开启')).toBeTruthy());
+  expect(screen.getByText('通风风机 · 下发开启（操作人：dean3002）')).toBeTruthy();
+
+  await userEvent.selectOptions(screen.getByLabelText('按设备筛选控制记录'), 'pump');
+  await waitFor(() => expect(screen.getByText('灌溉水泵 · 硬件执行失败（目标：开启）')).toBeTruthy());
+  expect(seenParams[1]?.device).toBe('pump');
+});

@@ -1,8 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Droplets, FlaskConical, Power, Sun, Wind } from 'lucide-react';
 import type { DeviceAckEvent, DeviceName, DeviceState } from '../../api/devices';
 import { ACK_TIMEOUT_MS, useDeviceControl } from '../../hooks/useDeviceControl';
 import type { DeviceControlModel } from '../../hooks/useDeviceControl';
+import { Modal } from '../Modal';
+import { DeviceHistoryPanel } from './DeviceHistoryPanel';
 
 const devices = [
   { id: 'fan', label: '通风风机', detail: '温室空气循环', icon: Wind },
@@ -25,6 +27,7 @@ export function DeviceControlPanel({
   latestAck,
   ackTimeoutMs = ACK_TIMEOUT_MS,
 }: DeviceControlPanelProps) {
+  const [historyOpen, setHistoryOpen] = useState(false);
   const localModel = useDeviceControl({
     onLog: onCommand ? (message, level) => onCommand(message, level === 'error') : undefined,
     ackTimeoutMs,
@@ -57,7 +60,7 @@ export function DeviceControlPanel({
   }
 
   return <section className="surface device-control-panel" aria-labelledby="device-control-heading">
-    <header className="section-heading"><div><h2 id="device-control-heading">远程设备</h2></div></header>
+    <header className="section-heading"><div><h2 id="device-control-heading">远程设备</h2></div><button type="button" className="text-button" onClick={() => setHistoryOpen(true)}>控制记录</button></header>
     <p className="device-notice" aria-live="polite">{model.notice}</p>
     <div className="device-grid">{devices.map(device => {
       const state = model.states[device.id];
@@ -71,5 +74,6 @@ export function DeviceControlPanel({
       </article>;
     })}</div>
     <footer className="device-footer"><span>硬件执行后自动回传确认状态</span></footer>
+    {historyOpen && <Modal title="设备控制记录" wide onClose={() => setHistoryOpen(false)}><DeviceHistoryPanel /></Modal>}
   </section>;
 }
