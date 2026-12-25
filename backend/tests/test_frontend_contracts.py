@@ -13,11 +13,13 @@ from routes.api import api_bp
 from routes.ai import ai_bp
 from routes.views import views_bp, FRONTEND_DIST
 from routes.middleware import register_middleware
+from core.device_control import clear_device_acks
 from core.sse import sse_clients, broadcast_alerts
 
 
 class FrontendContracts(unittest.TestCase):
     def setUp(self):
+        clear_device_acks()
         self.app = Flask(__name__, template_folder=FRONTEND_DIST)
         self.app.config.update(TESTING=True, SECRET_KEY='test-only')
         self.app.register_blueprint(auth_bp, url_prefix='/auth')
@@ -54,8 +56,52 @@ class FrontendContracts(unittest.TestCase):
             self.assertNotIn(factory.return_value, sse_clients)
 
     def test_private_sensor_data_remains_protected(self):
-        for path in ['/api/latest', '/api/stats', '/api/trend', '/api/stream', '/api/devices/control']:
+        for path in ['/api/latest', '/api/stats', '/api/trend', '/api/stream', '/api/devices/control', '/api/devices/status']:
             self.assertEqual(self.client.get(path).status_code, 401)
+
+    def test_control_ack_accepts_emqx_webhook_and_broadcasts_named_event(self):
+        self.login()
+        stream_resp = self.client.get('/api/stream', buffered=False)
+        next(stream_resp.response)
+
+        # EMQX Webhook POST arrives without a browser session cookie
+        anon_client = self.app.test_client()
+        emqx_envelope = {
+            'topic': 'farm/control/ack',
+            'payload': '{"ack":1,"device":"fan","state":1,"ok":1}',
+        }
+        ack_resp = anon_client.post('/api/control_ack', json=emqx_envelope)
+        self.assertEqual(ack_resp.status_code, 200)
+        self.assertEqual(ack_resp.json['data']['device'], 'fan')
+        self.assertEqual(ack_resp.json['data']['state'], 1)
+        self.assertTrue(ack_resp.json['data']['ok'])
+
+        chunk = next(stream_resp.response).decode()
+        self.assertTrue(chunk.startswith('event: device_ack\ndata: '))
+        self.assertIn('"device": "fan"', chunk)
+        stream_resp.close()
+        self.assertEqual(sse_clients, [])
+
+        status_resp = self.client.get('/api/devices/status')
+        self.assertEqual(status_resp.status_code, 200)
+        self.assertEqual(status_resp.json['data']['fan']['state'], 1)
+        self.assertTrue(status_resp.json['data']['fan']['ok'])
+
+    def test_control_ack_rejects_invalid_payloads(self):
+        anon_client = self.app.test_client()
+        invalid_payloads = [
+            {'ack': 0, 'device': 'fan', 'state': 1, 'ok': 1},
+            {'ack': 1, 'device': 'heater', 'state': 1, 'ok': 1},
+            {'ack': 1, 'device': 'fan', 'state': True, 'ok': 1},
+            {'ack': 1, 'device': 'fan', 'state': 1, 'ok': 2},
+            {'device': 'fan', 'state': 1},
+            {'payload': '{"ack":1,"device":"fan","state":1}'},
+            {'payload': 'not-json'},
+        ]
+        for payload in invalid_payloads:
+            with self.subTest(payload=payload):
+                resp = anon_client.post('/api/control_ack', json=payload)
+                self.assertEqual(resp.status_code, 400)
 
     def test_device_control_publishes_one_strict_hardware_command(self):
         self.login()

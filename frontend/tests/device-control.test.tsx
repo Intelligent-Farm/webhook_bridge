@@ -24,3 +24,13 @@ it('sends the exact single-device payload and updates only after success', async
   expect(screen.getByRole('switch', { name: '关闭通风风机' }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByText('最近下发：开启')).toBeTruthy();
 });
+
+it('shows hardware confirmation and failure states when ACK arrives', () => {
+  const { rerender } = render(<DeviceControlPanel />);
+  rerender(<DeviceControlPanel latestAck={{ device: 'fan', state: 1, ok: true }} />);
+  expect(screen.getByText('硬件已确认：开启')).toBeTruthy();
+  expect(screen.getByRole('switch', { name: '关闭通风风机' }).getAttribute('aria-checked')).toBe('true');
+
+  rerender(<DeviceControlPanel latestAck={{ device: 'pump', state: 1, ok: false }} />);
+  expect(screen.getByText('硬件执行失败')).toBeTruthy();
+});

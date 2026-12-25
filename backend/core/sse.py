@@ -68,3 +68,8 @@ def broadcast_sse(data_str):
 def broadcast_alerts(notifications):
     """Named invalidation event, never interpreted as a sensor reading."""
     broadcast_sse(('alerts', json.dumps({'notifications': notifications}, ensure_ascii=False)))
+
+
+def broadcast_device_ack(ack):
+    """Named hardware control ACK event, never interpreted as a sensor reading."""
+    broadcast_sse(('device_ack', json.dumps(ack, ensure_ascii=False)))

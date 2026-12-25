@@ -46,3 +46,16 @@ it('can enable after login and stop retrying after logout', () => {
   expect(Stream.instances).toHaveLength(2);
   expect(vi.getTimerCount()).toBe(0);
 });
+it('routes named device_ack events without treating them as sensor readings', () => {
+  const onDeviceAck = vi.fn();
+  const { result } = renderHook(() => useSensorStream({ onDeviceAck }));
+  const stream = Stream.instances[0]!;
+  act(() => stream.onopen?.());
+  act(() => {
+    stream.dispatchEvent(new MessageEvent('device_ack', {
+      data: JSON.stringify({ device: 'fan', state: 1, ok: true }),
+    }));
+  });
+  expect(onDeviceAck).toHaveBeenCalledWith({ device: 'fan', state: 1, ok: true });
+  expect(result.current.liveData).toBeNull();
+});

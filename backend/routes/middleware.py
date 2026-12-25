@@ -64,6 +64,7 @@ def register_middleware(app):
             '/auth/login_page',
             '/auth/register_page',
             '/api/sensor_data',
+            '/api/control_ack',
             '/api/ranges',
             '/health'
         ]

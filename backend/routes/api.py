@@ -32,11 +32,11 @@ from datetime import datetime, timedelta
 
 from core.logger import log_info, log_warning, log_error
 from core.db import get_db
-from core.sse import add_sse_client, remove_sse_client, broadcast_sse, broadcast_alerts, sse_clients
+from core.sse import add_sse_client, remove_sse_client, broadcast_sse, broadcast_alerts, broadcast_device_ack, sse_clients
 from core.alert_store import process_reading
 from core.alert_engine import finite_number
 from core.ranges import RANGES
-from core.device_control import DEVICE_NAMES, publish_device_command
+from core.device_control import DEVICE_NAMES, publish_device_command, record_device_ack, get_device_acks
 
 # 创建 API 蓝图，注册到 Flask 应用
 api_bp = Blueprint('api', __name__)
@@ -67,6 +67,67 @@ def _parse_device_command(raw_body):
     if type(data['state']) is not int or data['state'] not in (0, 1):
         return None
     return data
+
+
+def _parse_device_ack_dict(data):
+    if type(data) is not dict or set(data) != {'ack', 'device', 'state', 'ok'}:
+        return None
+    if type(data['ack']) is not int or data['ack'] != 1:
+        return None
+    if data['device'] not in DEVICE_NAMES:
+        return None
+    if type(data['state']) is not int or data['state'] not in (0, 1):
+        return None
+    if type(data['ok']) is not int or data['ok'] not in (0, 1):
+        return None
+    return data
+
+
+def _extract_device_ack(raw_body):
+    try:
+        envelope = json.loads(raw_body, object_pairs_hook=_unique_json_object)
+    except (json.JSONDecodeError, DuplicateJsonKey, TypeError):
+        return None
+    if type(envelope) is not dict:
+        return None
+    if 'payload' in envelope:
+        payload = envelope['payload']
+        if isinstance(payload, str):
+            try:
+                payload = json.loads(payload, object_pairs_hook=_unique_json_object)
+            except (json.JSONDecodeError, DuplicateJsonKey, TypeError):
+                return None
+    else:
+        payload = envelope
+    return _parse_device_ack_dict(payload)
+
+
+@api_bp.route('/devices/status', methods=['GET'])
+def get_devices_status():
+    """Return the latest recorded hardware execution ACKs per device."""
+    return jsonify({'code': 0, 'data': get_device_acks()}), 200
+
+
+@api_bp.route('/control_ack', methods=['POST'])
+def handle_control_ack():
+    """Receive hardware execution ACK forwarded by EMQX webhook (farm/control/ack)."""
+    raw_body = request.get_data(as_text=True)
+    if not raw_body:
+        log_warning("Received /control_ack request without body")
+        return jsonify({'code': 400, 'message': 'No JSON data'}), 400
+
+    ack = _extract_device_ack(raw_body)
+    if ack is None:
+        log_warning(f"Invalid control ACK payload: {raw_body[:200]}")
+        return jsonify({'code': 400, 'message': '无效的设备控制 ACK 载荷'}), 400
+
+    record = record_device_ack(ack['device'], ack['state'], ack['ok'])
+    broadcast_device_ack(record)
+    log_info(
+        f"Device control ACK received: device={record['device']}, "
+        f"state={record['state']}, ok={record['ok']}"
+    )
+    return jsonify({'code': 0, 'message': 'success', 'data': record}), 200
 
 
 @api_bp.route('/devices/control', methods=['POST'])
