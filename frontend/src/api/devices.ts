@@ -10,6 +10,16 @@ export interface DeviceAckEvent {
   received_at?: string;
 }
 
+export interface DeviceControlLogItem {
+  id: number;
+  created_at: string | null;
+  device: DeviceName;
+  event_type: 'command' | 'ack';
+  state: DeviceState;
+  ok: boolean | null;
+  actor: string | null;
+}
+
 export const deviceApi = {
   control: async (device: DeviceName, state: DeviceState, signal?: AbortSignal) => {
     const response = await apiClient.post<{ code: number; message: string; data: { device: DeviceName; state: DeviceState } }>(
@@ -25,5 +35,12 @@ export const deviceApi = {
       { signal },
     );
     return response.data.data ?? {};
+  },
+  getHistory: async (params?: { device?: DeviceName; limit?: number }, signal?: AbortSignal) => {
+    const response = await apiClient.get<{ code: number; data: DeviceControlLogItem[] }>(
+      '/api/devices/history',
+      { params, signal },
+    );
+    return response.data.data ?? [];
   },
 };

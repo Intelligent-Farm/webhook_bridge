@@ -56,8 +56,43 @@ class FrontendContracts(unittest.TestCase):
             self.assertNotIn(factory.return_value, sse_clients)
 
     def test_private_sensor_data_remains_protected(self):
-        for path in ['/api/latest', '/api/stats', '/api/trend', '/api/stream', '/api/devices/control', '/api/devices/status']:
+        for path in ['/api/latest', '/api/stats', '/api/trend', '/api/stream', '/api/devices/control', '/api/devices/status', '/api/devices/history']:
             self.assertEqual(self.client.get(path).status_code, 401)
+
+    def test_devices_status_restores_persisted_acks_after_restart(self):
+        self.login()
+        persisted = {'fan': {'device': 'fan', 'state': 1, 'ok': True, 'received_at': '2026-12-26T00:10:00'}}
+        with patch('routes.api.get_db') as get_db, patch('routes.api.fetch_device_acks', return_value=persisted):
+            resp = self.client.get('/api/devices/status')
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.json['data']['fan']['state'], 1)
+            self.assertTrue(resp.json['data']['fan']['ok'])
+            get_db.assert_called_once()
+
+    def test_devices_history_validates_params_and_returns_logs(self):
+        self.login()
+        bad_dev = self.client.get('/api/devices/history?device=heater')
+        self.assertEqual(bad_dev.status_code, 400)
+        bad_lim = self.client.get('/api/devices/history?limit=999')
+        self.assertEqual(bad_lim.status_code, 400)
+
+        sample = [{'id': 1, 'created_at': '2026-12-26T00:10:00', 'device': 'fan', 'event_type': 'ack', 'state': 1, 'ok': True, 'actor': 'hardware'}]
+        with patch('routes.api.get_db'), patch('routes.api.fetch_device_control_logs', return_value=sample) as fetch_logs:
+            resp = self.client.get('/api/devices/history?device=fan&limit=10')
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.json['data'], sample)
+            fetch_logs.assert_called_once()
+
+    def test_control_ack_persists_to_db_before_broadcasting(self):
+        order = []
+        anon_client = self.app.test_client()
+        with patch('routes.api.get_db') as db, \
+             patch('routes.api.save_device_ack', side_effect=lambda *_: order.append('save')), \
+             patch('routes.api.broadcast_device_ack', side_effect=lambda *_: order.append('broadcast')):
+            db.return_value.commit.side_effect = lambda: order.append('commit')
+            resp = anon_client.post('/api/control_ack', json={'ack': 1, 'device': 'fan', 'state': 1, 'ok': 1})
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(order, ['save', 'commit', 'broadcast'])
 
     def test_control_ack_accepts_emqx_webhook_and_broadcasts_named_event(self):
         self.login()

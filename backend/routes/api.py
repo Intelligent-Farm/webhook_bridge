@@ -21,7 +21,7 @@ API 路由模块
 数据流向:
     EMQX Broker → /api/sensor_data → PostgreSQL → SSE → 前端 Dashboard
 """
-from flask import Blueprint, request, jsonify, Response
+from flask import Blueprint, request, jsonify, Response, session
 import json
 import traceback
 import queue
@@ -37,6 +37,12 @@ from core.alert_store import process_reading
 from core.alert_engine import finite_number
 from core.ranges import RANGES
 from core.device_control import DEVICE_NAMES, publish_device_command, record_device_ack, get_device_acks
+from core.device_control_store import (
+    save_device_command,
+    save_device_ack,
+    fetch_device_acks,
+    fetch_device_control_logs,
+)
 
 # 创建 API 蓝图，注册到 Flask 应用
 api_bp = Blueprint('api', __name__)
@@ -104,8 +110,38 @@ def _extract_device_ack(raw_body):
 
 @api_bp.route('/devices/status', methods=['GET'])
 def get_devices_status():
-    """Return the latest recorded hardware execution ACKs per device."""
-    return jsonify({'code': 0, 'data': get_device_acks()}), 200
+    """Return the latest hardware execution ACKs per device (PostgreSQL + memory)."""
+    acks = {}
+    try:
+        conn = get_db()
+        acks.update(fetch_device_acks(conn))
+    except Exception as exc:
+        log_warning(f"Failed to load persisted device status, using memory cache: {exc}")
+    acks.update(get_device_acks())
+    return jsonify({'code': 0, 'data': acks}), 200
+
+
+@api_bp.route('/devices/history', methods=['GET'])
+def get_devices_history():
+    """Return persisted device control command & ACK audit logs."""
+    device = request.args.get('device')
+    if device is not None and device != '' and device not in DEVICE_NAMES:
+        return jsonify({'code': 400, 'message': '无效的设备名称'}), 400
+    raw_limit = request.args.get('limit', '50')
+    try:
+        limit = int(raw_limit)
+    except ValueError:
+        return jsonify({'code': 400, 'message': 'limit 必须为整数'}), 400
+    if limit < 1 or limit > 200:
+        return jsonify({'code': 400, 'message': 'limit 范围为 1~200'}), 400
+
+    try:
+        conn = get_db()
+        rows = fetch_device_control_logs(conn, device=device or None, limit=limit)
+        return jsonify({'code': 0, 'data': rows}), 200
+    except Exception as exc:
+        log_error(f"Error in /devices/history: {exc}")
+        return jsonify({'code': 500, 'message': '查询控制历史失败'}), 500
 
 
 @api_bp.route('/control_ack', methods=['POST'])
@@ -122,6 +158,13 @@ def handle_control_ack():
         return jsonify({'code': 400, 'message': '无效的设备控制 ACK 载荷'}), 400
 
     record = record_device_ack(ack['device'], ack['state'], ack['ok'])
+    try:
+        conn = get_db()
+        save_device_ack(conn, record['device'], record['state'], record['ok'], record['received_at'])
+        conn.commit()
+    except Exception as exc:
+        log_warning(f"Failed to persist device ACK: {exc}")
+
     broadcast_device_ack(record)
     log_info(
         f"Device control ACK received: device={record['device']}, "
@@ -146,6 +189,14 @@ def control_device():
     except Exception as exc:
         log_error(f"Failed to publish device command: {exc}")
         return jsonify({'code': 503, 'message': '设备指令发布失败，请检查 MQTT 服务'}), 503
+
+    try:
+        conn = get_db()
+        save_device_command(conn, command['device'], command['state'], actor=session.get('username'))
+        conn.commit()
+    except Exception as exc:
+        log_warning(f"Failed to persist device command: {exc}")
+
     log_info(f"Device command published: device={command['device']}, state={command['state']}")
     return jsonify({'code': 0, 'message': '指令已发布', 'data': command}), 200
 
