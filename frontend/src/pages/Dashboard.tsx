@@ -3,6 +3,7 @@ import { Bell, ArrowRight, CircleCheck, Clock3, Download, RefreshCw, TriangleAle
 import { toast } from 'sonner';
 import { useAuth } from '../hooks/useAuth';
 import { useAlerts } from '../hooks/useAlerts';
+import { useDeviceControl } from '../hooks/useDeviceControl';
 import type { AlertTrendRange } from '../types/alerts';
 import { useDashboardData } from '../hooks/useDashboardData';
 import { useLogs } from '../hooks/useLogs';
@@ -15,8 +16,6 @@ import { Modal } from '../components/Modal';
 import { SENSOR_KEYS, METRICS, formatTime, formatValue, getSensorStatus, timestamp } from '../lib/sensors';
 import { errorMessage } from '../lib/errors';
 import { sensorApi } from '../api/sensor';
-import { deviceApi } from '../api/devices';
-import type { DeviceAckEvent, DeviceName } from '../api/devices';
 import type { ChatMessage, SensorKey } from '../types';
 const DeviceControlPanel = lazy(() => import('../components/dashboard/DeviceControlPanel').then(module => ({ default: module.DeviceControlPanel })));
 const AlertCenter = lazy(() => import('../components/dashboard/AlertCenter').then(module => ({ default: module.AlertCenter })));
@@ -24,50 +23,22 @@ const AllTrends = lazy(() => import('../components/dashboard/AllTrends').then(mo
 const ChatPanel = lazy(() => import('../components/dashboard/ChatPanel').then(module => ({ default: module.ChatPanel })));
 const SettingsPanel = lazy(() => import('../components/dashboard/SettingsPanel').then(module => ({ default: module.SettingsPanel })));
 const LogsPanel = lazy(() => import('../components/dashboard/LogsPanel').then(module => ({ default: module.LogsPanel })));
-const DEVICE_LABELS: Record<DeviceName, string> = {
-  fan: '通风风机',
-  pump: '灌溉水泵',
-  light: '补光灯',
-  valve: '电磁阀',
-  relay: '扩展继电器',
-};
 export function Dashboard() {
   const { user, logout } = useAuth();
   const { logs, addLog, clearLogs } = useLogs(String(user?.id ?? user?.username));
   const [view, setView] = useState<DashboardView>('overview');
-  const [deviceAcks, setDeviceAcks] = useState<Partial<Record<DeviceName, DeviceAckEvent>>>({});
-  const [latestAck, setLatestAck] = useState<DeviceAckEvent | null>(null);
   const alertModel = useAlerts(() => setView('alerts'));
-  const refreshDeviceStatus = useCallback(() => {
-    void deviceApi.getStatus().then(snapshot => {
-      setDeviceAcks(previous => ({ ...previous, ...snapshot }));
-    }).catch(() => {});
-  }, []);
-  const handleDeviceAck = useCallback((ack: DeviceAckEvent) => {
-    setDeviceAcks(previous => ({ ...previous, [ack.device]: ack }));
-    setLatestAck(ack);
-    const label = DEVICE_LABELS[ack.device];
-    if (ack.ok) {
-      const msg = `${label}硬件已确认${ack.state ? '开启' : '关闭'}`;
-      addLog(msg, 'info');
-      toast.success(msg);
-    } else {
-      const msg = `${label}硬件执行失败`;
-      addLog(msg, 'error');
-      toast.error(msg);
-    }
-  }, [addLog]);
+  const deviceModel = useDeviceControl({ onLog: (message, level) => addLog(message, level) });
   const handleStreamConnect = useCallback(() => {
     alertModel.refresh();
-    refreshDeviceStatus();
-  }, [alertModel.refresh, refreshDeviceStatus]);
+    deviceModel.refresh();
+  }, [alertModel.refresh, deviceModel.refresh]);
   const data = useDashboardData(
     reading => addLog(`收到传感器数据：温度 ${formatValue(reading.temp)} ℃ · 空气湿度 ${formatValue(reading.air_humi)}% · 土壤湿度 ${formatValue(reading.soil_humi)}%`, 'stream'),
     alertModel.onAlerts,
     handleStreamConnect,
-    handleDeviceAck,
+    deviceModel.onDeviceAck,
   );
-  useEffect(() => { refreshDeviceStatus(); }, [refreshDeviceStatus]);
   const [trendFocus, setTrendFocus] = useState<SensorKey | null>(null);
   const [trendRange, setTrendRange] = useState<AlertTrendRange | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
@@ -101,7 +72,7 @@ export function Dashboard() {
     {stale && <p className="stale-notice">超过 35 秒未收到新读数。以下保留最近数据，请确认设备上报状态。</p>}
     {!data.latest && !data.loading && !data.errors.length && <p className="stale-notice">尚未收到传感器数据。设备上报后，读数会自动显示。</p>}
     <section aria-labelledby="sensors-heading"><div className="section-heading sensor-heading"><div><h2 id="sensors-heading">实时环境<span className="count-badge">6 项指标</span></h2></div><span className="muted small-text">点击卡片，查看对应趋势 <ArrowRight size={14} /></span></div><div className="sensor-grid">{SENSOR_KEYS.map(key => <SensorCard key={key} metric={key} value={data.latest?.[key]} range={data.ranges[key]} stats={data.stats[key]} onClick={() => { setTrendFocus(key); setTrendRange(null); setView('trends'); document.getElementById('overview')?.scrollIntoView?.({ block: 'start' }); }} />)}</div></section>
-    <div className="analysis-grid"><Suspense fallback={<div className="surface empty-state">正在加载设备控制…</div>}><DeviceControlPanel acks={deviceAcks} latestAck={latestAck} onCommand={(message, failed) => addLog(message, failed ? 'error' : 'info')} /></Suspense><aside className="insights-column"><section className="surface attention-panel"><div className="section-heading"><h2>环境观察</h2><button className="text-button" onClick={() => setView('alerts')}>查看告警</button></div><div className="attention-panel-scroll" role="region" aria-label="环境观察消息" tabIndex={0}>{!known && !observations.length ? <p className="muted">读数与阈值加载后，在这里查看需要关注的指标。</p> : !observations.length ? <div className="healthy-state"><CircleCheck size={32} /><h3>{stale ? '最近读数在适宜范围' : '当前环境保持适宜'}</h3><p>持续留意环境变化与设备上报。</p></div> : <ul className="attention-list">{observations.map(key => { const status = getSensorStatus(data.latest?.[key], data.ranges[key]); return <li key={key}><span className={`attention-dot state-${status.state}`} /><div><strong>{METRICS[key].name}<span>{formatValue(data.latest?.[key])} {METRICS[key].unit}</span></strong><p>{status.text}{alertModel.summary?.active_metrics.includes(key) && <span className="observation-alert">告警中</span>}</p></div></li>; })}</ul>}</div></section></aside></div>
+    <div className="analysis-grid"><Suspense fallback={<div className="surface empty-state">正在加载设备控制…</div>}><DeviceControlPanel model={deviceModel} /></Suspense><aside className="insights-column"><section className="surface attention-panel"><div className="section-heading"><h2>环境观察</h2><button className="text-button" onClick={() => setView('alerts')}>查看告警</button></div><div className="attention-panel-scroll" role="region" aria-label="环境观察消息" tabIndex={0}>{!known && !observations.length ? <p className="muted">读数与阈值加载后，在这里查看需要关注的指标。</p> : !observations.length ? <div className="healthy-state"><CircleCheck size={32} /><h3>{stale ? '最近读数在适宜范围' : '当前环境保持适宜'}</h3><p>持续留意环境变化与设备上报。</p></div> : <ul className="attention-list">{observations.map(key => { const status = getSensorStatus(data.latest?.[key], data.ranges[key]); return <li key={key}><span className={`attention-dot state-${status.state}`} /><div><strong>{METRICS[key].name}<span>{formatValue(data.latest?.[key])} {METRICS[key].unit}</span></strong><p>{status.text}{alertModel.summary?.active_metrics.includes(key) && <span className="observation-alert">告警中</span>}</p></div></li>; })}</ul>}</div></section></aside></div>
     </>}<footer className="dashboard-footer"><span><span className="status-dot" /> 智农云枢 · 智慧农业监测系统</span></footer></main></div>
     <AssistantCapsule onOpen={() => setPanel('ai')} />
     {panel && <Modal title={titles[panel]} onClose={() => setPanel(null)} wide={panel === 'logs'}><Suspense fallback={<div className="empty-state">正在加载…</div>}>{panel === 'ai' ? <ChatPanel messages={messages} onMessages={setMessages} /> : panel === 'logs' ? <LogsPanel logs={logs} onClear={clearLogs} /> : <SettingsPanel />}</Suspense></Modal>}
