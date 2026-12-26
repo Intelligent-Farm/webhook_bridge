@@ -8,6 +8,7 @@ export interface SensorData {
   light: number | null;
   ph: number | null;
   co2: number | null;
+  health_mask?: number | null;
 }
 
 export interface MetricStat {

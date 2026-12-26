@@ -703,3 +703,29 @@ select { cursor: pointer; }
 @media (max-width: 600px) {
   .automation-fields-row, .automation-thresholds-row { grid-template-columns: 1fr; }
 }
+
+/* Node heartbeat status pill & per-sensor hardware fault presentation */
+.node-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 10px; font-weight: 600; border: 1px solid hsl(var(--border)); background: hsl(var(--background)); color: hsl(var(--muted-foreground)); white-space: nowrap; }
+.node-pill.online { color: hsl(var(--primary)); background: hsl(var(--primary) / .08); border-color: hsl(var(--primary) / .24); }
+.node-pill.offline { color: #b6433d; background: hsl(0 65% 50% / .08); border-color: hsl(0 65% 50% / .26); }
+.dark .node-pill.offline { color: #f39790; background: hsl(0 65% 50% / .14); border-color: hsl(0 65% 50% / .32); }
+.summary-icon.danger { color: #c4483e; background: hsl(0 65% 50% / .09); }
+.dark .summary-icon.danger { color: #f39790; background: hsl(0 65% 50% / .15); }
+.danger-text { color: #b6433d; }
+.dark .danger-text { color: #f39790; }
+.offline-notice { color: #b6433d; background: hsl(0 65% 50% / .08); border: 1px solid hsl(0 65% 50% / .2); }
+.dark .offline-notice { color: #f39790; background: hsl(0 65% 50% / .14); border-color: hsl(0 65% 50% / .28); }
+.count-badge.is-good { color: hsl(var(--primary)); background: hsl(var(--primary) / .08); border-color: hsl(var(--primary) / .22); }
+.count-badge.is-warn { color: #b18332; background: #b8903212; border-color: #b8903238; }
+.dark .count-badge.is-warn { color: #e2b866; }
+.sensor-card.faulted { border-style: dashed; border-color: hsl(0 58% 54% / .38); background: hsl(0 65% 50% / .025); }
+.dark .sensor-card.faulted { border-color: hsl(0 65% 58% / .36); background: hsl(0 65% 50% / .06); }
+.sensor-card.faulted .metric-icon { color: hsl(var(--muted-foreground)); opacity: .72; }
+.sensor-fault-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; font-size: 9px; font-weight: 600; color: #b6433d; background: hsl(0 65% 50% / .09); border: 1px solid hsl(0 65% 50% / .22); white-space: nowrap; }
+.dark .sensor-fault-badge { color: #f39790; background: hsl(0 65% 50% / .16); border-color: hsl(0 65% 50% / .3); }
+.metric-value.is-faulted { color: hsl(var(--muted-foreground)); }
+.state-fault { color: #c4483e; }
+.dark .state-fault { color: #f39790; }
+@media (max-width: 760px) {
+  .node-pill { padding: 3px 8px; font-size: 9px; }
+}

@@ -87,3 +87,6 @@ VALUES
     ('temp_fan',   '高温自动通风', 'temp',      'fan',   'above', 32.0,  28.0,  TRUE, 15),
     ('light_lamp', '弱光自动补光', 'light',     'light', 'below', 200.0, 500.0, TRUE, 15)
 ON CONFLICT (rule_key) DO NOTHING;
+
+ALTER TABLE sensor_data
+    ADD COLUMN IF NOT EXISTS health_mask SMALLINT;

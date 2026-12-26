@@ -279,6 +279,24 @@ class AutomationEngineTests(unittest.TestCase):
             self.assertIsNone(reason)
             self.assertFalse(valid)
 
+    def test_faulted_sensor_channel_is_skipped_by_automation_engine(self):
+        now = datetime(2026, 12, 26, 16, 0, 0)
+        soil_rule = _make_rule(id=1, metric='soil_humi', device='pump', direction='below', trigger_threshold=30.0, release_threshold=50.0)
+        light_rule = _make_rule(id=3, name='弱光补光', metric='light', device='light', direction='below', trigger_threshold=200.0, release_threshold=500.0)
+        temp_rule = _make_rule(id=2, name='高温通风', metric='temp', device='fan', direction='above', trigger_threshold=32.0, release_threshold=28.0)
+
+        # health_mask = 0x1A (bit1 SHT30 + bit3 JW01 + bit4 PH4052 healthy; bit0 BH1750 & bit2 SH393 faulted)
+        reading = {'soil_humi': 0.0, 'light': 0.0, 'temp': 34.0, 'health_mask': 0x1A}
+        actions = evaluate_automation('auto', [soil_rule, light_rule, temp_rule], reading, {}, now)
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0]['device'], 'fan')
+        self.assertEqual(actions[0]['state'], 1)
+
+        # When health_mask marks all healthy (0x1F), soil & light DO trigger as expected
+        healthy_reading = {'soil_humi': 0.0, 'light': 0.0, 'temp': 25.0, 'health_mask': 0x1F}
+        actions_all = evaluate_automation('auto', [soil_rule, light_rule, temp_rule], healthy_reading, {}, now)
+        self.assertEqual({a['device'] for a in actions_all}, {'pump', 'light'})
+
     def test_rule_validation_enforces_hysteresis_and_bounds(self):
         # Valid below rule
         ok = validate_rule_payload({

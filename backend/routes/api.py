@@ -36,6 +36,7 @@ from core.sse import add_sse_client, remove_sse_client, broadcast_sse, broadcast
 from core.alert_store import process_reading
 from core.alert_engine import finite_number
 from core.automation_store import process_automation_for_reading
+from core.sensor_health import mask_faulted_metrics, parse_health_mask
 from core.ranges import RANGES
 from core.trend_service import (
     normalize_timezone_bounds,
@@ -125,6 +126,8 @@ def handle_sensor_data():
         ph = payload.get('ph')               # pH值
         co2 = payload.get('co2')             # CO2浓度
         timestamp_unix = payload.get('time') # Unix时间戳（必填）
+        raw_health = payload.get('health') if 'health' in payload else payload.get('health_mask')
+        health_mask = parse_health_mask(raw_health)
 
         # 记录提取到的数据（便于追踪插入失败时的数据）
         extracted_data = {
@@ -134,7 +137,8 @@ def handle_sensor_data():
             'light': light,
             'ph': ph,
             'co2': co2,
-            'time': timestamp_unix
+            'time': timestamp_unix,
+            'health_mask': health_mask,
         }
         log_info(f"Extracted fields: {extracted_data}")
 
@@ -154,12 +158,13 @@ def handle_sensor_data():
         
         # SQL 插入语句：将 Unix 时间戳转换为 PostgreSQL 时间类型
         insert_sql = """
-            INSERT INTO sensor_data (time, temp, air_humi, soil_humi, light, ph, co2)
-            VALUES (to_timestamp(%s), %s, %s, %s, %s, %s, %s)
+            INSERT INTO sensor_data (time, temp, air_humi, soil_humi, light, ph, co2, health_mask)
+            VALUES (to_timestamp(%s), %s, %s, %s, %s, %s, %s, %s)
         """
-        params = (timestamp_unix, temp, air_humi, soil_humi, light, ph, co2)
+        params = (timestamp_unix, temp, air_humi, soil_humi, light, ph, co2, health_mask)
         cur.execute(insert_sql, params)
-        notifications = process_reading(conn, {**payload, 'time': timestamp_unix})
+        alert_reading = mask_faulted_metrics({**payload, 'time': timestamp_unix}, health_mask)
+        notifications = process_reading(conn, alert_reading)
         conn.commit()
         
         cur.close()
@@ -173,7 +178,8 @@ def handle_sensor_data():
             'soil_humi': soil_humi,
             'light': light,
             'ph': ph,
-            'co2': co2
+            'co2': co2,
+            'health_mask': health_mask,
         }
         push_str = json.dumps(push_data, ensure_ascii=False)
         broadcast_sse(push_str)
@@ -181,7 +187,10 @@ def handle_sensor_data():
 
         # 传感数据入库并推送后再执行智能阈值联动（联动异常绝不影响数据上报）
         try:
-            process_automation_for_reading(conn, {**payload, 'time': timestamp_unix})
+            process_automation_for_reading(
+                conn,
+                {**payload, 'time': timestamp_unix, 'health_mask': health_mask},
+            )
         except Exception as auto_exc:
             log_warning(f"Automation evaluation skipped due to error: {auto_exc}")
 
@@ -275,7 +284,7 @@ def latest_data():
         
         # 查询最新一条数据（按时间倒序，取第一条）
         cur.execute("""
-            SELECT time, temp, air_humi, soil_humi, light, ph, co2
+            SELECT time, temp, air_humi, soil_humi, light, ph, co2, health_mask
             FROM sensor_data
             ORDER BY time DESC
             LIMIT 1
@@ -297,7 +306,8 @@ def latest_data():
             'soil_humi': row[3],
             'light': row[4],
             'ph': row[5],
-            'co2': row[6]
+            'co2': row[6],
+            'health_mask': row[7] if len(row) > 7 else None,
         })
     except Exception as e:
         # 错误处理

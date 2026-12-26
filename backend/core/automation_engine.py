@@ -7,6 +7,7 @@ from typing import Any
 from core.alert_engine import finite_number
 from core.device_control import DEVICE_NAMES
 from core.ranges import RANGES
+from core.sensor_health import is_metric_healthy, parse_health_mask
 
 AUTOMATION_MODES = frozenset({'manual', 'auto'})
 RULE_DIRECTIONS = frozenset({'below', 'above'})
@@ -118,6 +119,10 @@ def evaluate_single_rule(rule: dict, reading: dict) -> tuple[int | None, str | N
         return None, None, False
 
     metric = rule['metric']
+    raw_health = reading.get('health_mask') if 'health_mask' in reading else reading.get('health')
+    if not is_metric_healthy(metric, parse_health_mask(raw_health)):
+        return None, None, False
+
     raw_value = reading.get(metric)
     if not finite_number(raw_value):
         return None, None, False
