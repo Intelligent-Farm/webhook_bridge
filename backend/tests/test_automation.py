@@ -110,8 +110,51 @@ class AutomationEngineTests(unittest.TestCase):
                 'ack_at': now - timedelta(seconds=60),
             }
         }
-        self.assertEqual(resolve_effective_device_state(in_flight['pump']), 1)
+        self.assertEqual(resolve_effective_device_state(in_flight['pump'], now=now), 1)
         self.assertEqual(evaluate_automation('auto', [rule], {'soil_humi': 20.0}, in_flight, now), [])
+
+    def test_lost_command_unacked_times_out_and_auto_retries_after_cooldown(self):
+        rule = _make_rule(
+            id=2, name='高温自动通风', metric='temp', device='fan',
+            direction='above', trigger_threshold=32.0, release_threshold=28.0,
+            cooldown_seconds=15,
+            last_triggered_at=datetime(2026, 12, 26, 13, 31, 29, 979000),
+        )
+        lost_cmd_state = {
+            'fan': {
+                'last_cmd_state': 1,
+                'last_cmd_at': datetime(2026, 12, 26, 13, 31, 29, 979000),
+                'ack_state': 0,
+                'ack_ok': True,
+                'ack_at': datetime(2026, 12, 26, 13, 29, 13, 629000),
+            }
+        }
+        # Within 8s in-flight window -> still treated as ON (1), suppressed
+        t_in_flight = datetime(2026, 12, 26, 13, 31, 34)
+        self.assertEqual(resolve_effective_device_state(lost_cmd_state['fan'], now=t_in_flight), 1)
+        self.assertEqual(evaluate_automation('auto', [rule], {'temp': 32.2}, lost_cmd_state, t_in_flight), [])
+
+        # After 8s timeout (and 15s cooldown) with still no ACK -> falls back to confirmed ack_state=0 and retries ON
+        t_retry = datetime(2026, 12, 26, 13, 31, 46)
+        self.assertEqual(resolve_effective_device_state(lost_cmd_state['fan'], now=t_retry), 0)
+        actions = evaluate_automation('auto', [rule], {'temp': 32.2}, lost_cmd_state, t_retry)
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0]['device'], 'fan')
+        self.assertEqual(actions[0]['state'], 1)
+
+        # Device with no historical ACK at all (ack_at=None, e.g. unimplemented pump) keeps last_cmd_state to avoid spam
+        never_acked = {
+            'pump': {
+                'last_cmd_state': 1,
+                'last_cmd_at': datetime(2026, 12, 26, 13, 26, 57),
+                'ack_state': None,
+                'ack_ok': None,
+                'ack_at': None,
+            }
+        }
+        pump_rule = _make_rule(last_triggered_at=datetime(2026, 12, 26, 13, 26, 57))
+        self.assertEqual(resolve_effective_device_state(never_acked['pump'], now=t_retry), 1)
+        self.assertEqual(evaluate_automation('auto', [pump_rule], {'soil_humi': 0.0}, never_acked, t_retry), [])
 
     def test_does_not_spam_off_when_initial_device_state_is_unknown(self):
         rule = _make_rule()

@@ -144,7 +144,10 @@ class FrontendContracts(unittest.TestCase):
 
     def test_device_control_publishes_one_strict_hardware_command(self):
         self.login()
-        with patch('routes.devices.publish_device_command') as publish, patch('routes.devices.get_db'), patch('routes.devices.save_device_command'):
+        with patch('routes.devices.publish_device_command') as publish, \
+             patch('routes.devices.get_db'), \
+             patch('routes.devices.fetch_automation_mode', return_value='manual'), \
+             patch('routes.devices.save_device_command'):
             response = self.client.post('/api/devices/control', json={'device': 'fan', 'state': 1})
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json['data'], {'device': 'fan', 'state': 1})
@@ -174,7 +177,9 @@ class FrontendContracts(unittest.TestCase):
 
     def test_device_control_reports_mqtt_publish_failure(self):
         self.login()
-        with patch('routes.devices.publish_device_command', side_effect=OSError('broker unavailable')):
+        with patch('routes.devices.get_db'), \
+             patch('routes.devices.fetch_automation_mode', return_value='manual'), \
+             patch('routes.devices.publish_device_command', side_effect=OSError('broker unavailable')):
             response = self.client.post('/api/devices/control', json={'device': 'pump', 'state': 0})
             self.assertEqual(response.status_code, 503)
             self.assertEqual(response.json['code'], 503)

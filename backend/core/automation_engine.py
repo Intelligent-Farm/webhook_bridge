@@ -13,6 +13,7 @@ RULE_DIRECTIONS = frozenset({'below', 'above'})
 VALID_METRICS = frozenset(RANGES.keys())
 MIN_COOLDOWN_SECONDS = 0
 MAX_COOLDOWN_SECONDS = 3600
+IN_FLIGHT_ACK_TIMEOUT_SECONDS = 8
 
 DEVICE_DISPLAY_NAMES = {
     'fan': '通风风机',
@@ -188,12 +189,18 @@ def _align_datetimes(a: datetime, b: datetime) -> tuple[datetime, datetime]:
     return a, b
 
 
-def resolve_effective_device_state(device_state_row: dict | None) -> int | None:
+def resolve_effective_device_state(
+    device_state_row: dict | None,
+    now: datetime | None = None,
+) -> int | None:
     """
     Resolve a device's current effective state (0, 1, or None if unknown).
 
     If a command was issued more recently than the last ACK, honor last_cmd_state
-    so in-flight commands are not re-triggered before hardware ACK returns.
+    within IN_FLIGHT_ACK_TIMEOUT_SECONDS so in-flight commands are not re-triggered
+    before hardware ACK returns. If a device that previously confirmed ACKs still
+    has no new ACK after IN_FLIGHT_ACK_TIMEOUT_SECONDS, fall back to the confirmed
+    ACK state so automation can retry a dropped command once cooldown expires.
     If the latest ACK explicitly failed (ack_ok is False) after the last command,
     return None so the engine knows the hardware did not confirm the state.
     """
@@ -212,7 +219,13 @@ def resolve_effective_device_state(device_state_row: dict | None) -> int | None:
         if last_cmd_at is not None:
             cmd_dt, ack_dt = _align_datetimes(last_cmd_at, ack_at)
             if cmd_dt > ack_dt:
-                return int(last_cmd_state)
+                if now is None:
+                    return int(last_cmd_state)
+                cmd_dt_now, now_dt = _align_datetimes(last_cmd_at, now)
+                elapsed = (now_dt - cmd_dt_now).total_seconds()
+                if elapsed < IN_FLIGHT_ACK_TIMEOUT_SECONDS:
+                    return int(last_cmd_state)
+                # In-flight command timed out without ACK: fall through to real confirmed ACK state.
 
     if ack_ok is True and ack_state is not None:
         return int(ack_state)
@@ -301,7 +314,7 @@ def evaluate_automation(
         else:
             continue
 
-        current_state = resolve_effective_device_state(device_states.get(device))
+        current_state = resolve_effective_device_state(device_states.get(device), now=now)
         if current_state == target_state:
             continue
         if target_state == 0 and current_state is None:
