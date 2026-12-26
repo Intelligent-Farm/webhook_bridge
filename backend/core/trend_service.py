@@ -7,6 +7,7 @@
     - 缺失时间桶对齐与 None 补齐（区分缺失读数与真实零值）
 """
 from datetime import datetime, timedelta
+from core.sensor_health import healthy_metric_sql
 
 ALLOWED_TREND_FIELDS = ('ph', 'co2', 'soil_humi', 'light', 'temp', 'air_humi')
 
@@ -146,10 +147,11 @@ def normalize_timezone_bounds(conn, start_date: datetime, end_date: datetime) ->
 
 
 def query_live_trend(conn, fields: list[str]) -> dict:
-    """查询最近 60 条原始传感器数据（实时模式）。"""
+    """查询最近 60 条原始传感器数据（实时模式，过滤故障通道与超物理量程脏值）。"""
     cur = conn.cursor()
     try:
-        sql = f"SELECT time, {', '.join(fields)} FROM sensor_data ORDER BY time DESC LIMIT 60"
+        select_fields = ', '.join(f"{healthy_metric_sql(f)} AS {f}" for f in fields)
+        sql = f"SELECT time, {select_fields} FROM sensor_data ORDER BY time DESC LIMIT 60"
         cur.execute(sql)
         rows = cur.fetchall()
     finally:
@@ -187,7 +189,7 @@ def query_bucketed_trend(
     else:
         bucket_expr = f"time_bucket(CAST('{db_interval}' AS INTERVAL), time)"
 
-    avg_selects = ', '.join([f'AVG({f}) AS avg_{f}' for f in fields])
+    avg_selects = ', '.join([f'AVG({healthy_metric_sql(f)}) AS avg_{f}' for f in fields])
     sql = f"""
         SELECT
             {bucket_expr} AS bucket,

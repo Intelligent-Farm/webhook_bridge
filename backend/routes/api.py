@@ -36,7 +36,7 @@ from core.sse import add_sse_client, remove_sse_client, broadcast_sse, broadcast
 from core.alert_store import process_reading
 from core.alert_engine import finite_number
 from core.automation_store import process_automation_for_reading
-from core.sensor_health import mask_faulted_metrics, parse_health_mask
+from core.sensor_health import healthy_metric_sql, mask_faulted_metrics, parse_health_mask
 from core.ranges import RANGES
 from core.trend_service import (
     normalize_timezone_bounds,
@@ -152,6 +152,15 @@ def handle_sensor_data():
         except (ValueError, OverflowError, OSError):
             return jsonify(code=400, message='time 超出有效范围'), 400
 
+        # 按硬件健康掩码与传感器物理量程清洗异常通道，避免故障 0.0 或越界噪声污染入库/统计/趋势
+        sanitized = mask_faulted_metrics(extracted_data, health_mask)
+        temp_clean = sanitized['temp']
+        air_humi_clean = sanitized['air_humi']
+        soil_humi_clean = sanitized['soil_humi']
+        light_clean = sanitized['light']
+        ph_clean = sanitized['ph']
+        co2_clean = sanitized['co2']
+
         # 连接数据库并插入数据
         conn = get_db()
         cur = conn.cursor()
@@ -161,9 +170,18 @@ def handle_sensor_data():
             INSERT INTO sensor_data (time, temp, air_humi, soil_humi, light, ph, co2, health_mask)
             VALUES (to_timestamp(%s), %s, %s, %s, %s, %s, %s, %s)
         """
-        params = (timestamp_unix, temp, air_humi, soil_humi, light, ph, co2, health_mask)
+        params = (timestamp_unix, temp_clean, air_humi_clean, soil_humi_clean, light_clean, ph_clean, co2_clean, health_mask)
         cur.execute(insert_sql, params)
-        alert_reading = mask_faulted_metrics({**payload, 'time': timestamp_unix}, health_mask)
+        alert_reading = {
+            **payload,
+            'temp': temp_clean,
+            'air_humi': air_humi_clean,
+            'soil_humi': soil_humi_clean,
+            'light': light_clean,
+            'ph': ph_clean,
+            'co2': co2_clean,
+            'time': timestamp_unix,
+        }
         notifications = process_reading(conn, alert_reading)
         conn.commit()
         
@@ -173,12 +191,12 @@ def handle_sensor_data():
         # 推送新数据到所有在线的 SSE 客户端（实时更新前端）
         push_data = {
             'time': reading_time,
-            'temp': temp,
-            'air_humi': air_humi,
-            'soil_humi': soil_humi,
-            'light': light,
-            'ph': ph,
-            'co2': co2,
+            'temp': temp_clean,
+            'air_humi': air_humi_clean,
+            'soil_humi': soil_humi_clean,
+            'light': light_clean,
+            'ph': ph_clean,
+            'co2': co2_clean,
             'health_mask': health_mask,
         }
         push_str = json.dumps(push_data, ensure_ascii=False)
@@ -189,13 +207,13 @@ def handle_sensor_data():
         try:
             process_automation_for_reading(
                 conn,
-                {**payload, 'time': timestamp_unix, 'health_mask': health_mask},
+                {**alert_reading, 'health_mask': health_mask},
             )
         except Exception as auto_exc:
             log_warning(f"Automation evaluation skipped due to error: {auto_exc}")
 
         # 记录成功日志
-        log_info(f"Data inserted successfully: temp={temp}, air_humi={air_humi}, time={timestamp_unix}")
+        log_info(f"Data inserted successfully: temp={temp_clean}, air_humi={air_humi_clean}, time={timestamp_unix}")
         return jsonify({"code": 0, "message": "success"}), 200
 
     except psycopg2.Error as e:
@@ -298,16 +316,28 @@ def latest_data():
             log_warning("No data found in sensor_data table")
             return jsonify({"error": "no data"}), 404
 
-        # 构造返回数据，将时间转换为 ISO 格式
+        # 构造返回数据，将时间转换为 ISO 格式，并按健康掩码与物理量程清洗历史/异常通道
+        row_health = parse_health_mask(row[7] if len(row) > 7 else None)
+        cleaned = mask_faulted_metrics(
+            {
+                'temp': row[1],
+                'air_humi': row[2],
+                'soil_humi': row[3],
+                'light': row[4],
+                'ph': row[5],
+                'co2': row[6],
+            },
+            row_health,
+        )
         return jsonify({
             'time': row[0].isoformat() if row[0] else None,
-            'temp': row[1],
-            'air_humi': row[2],
-            'soil_humi': row[3],
-            'light': row[4],
-            'ph': row[5],
-            'co2': row[6],
-            'health_mask': row[7] if len(row) > 7 else None,
+            'temp': cleaned['temp'],
+            'air_humi': cleaned['air_humi'],
+            'soil_humi': cleaned['soil_humi'],
+            'light': cleaned['light'],
+            'ph': cleaned['ph'],
+            'co2': cleaned['co2'],
+            'health_mask': row_health,
         })
     except Exception as e:
         # 错误处理
@@ -338,15 +368,14 @@ def get_stats():
         conn = get_db()
         cur = conn.cursor()
         
-        # SQL 查询：计算最近24小时各指标的统计值
-        sql = """
-            SELECT 
-                AVG(temp), MAX(temp), MIN(temp),
-                AVG(air_humi), MAX(air_humi), MIN(air_humi),
-                AVG(soil_humi), MAX(soil_humi), MIN(soil_humi),
-                AVG(light), MAX(light), MIN(light),
-                AVG(ph), MAX(ph), MIN(ph),
-                AVG(co2), MAX(co2), MIN(co2)
+        # SQL 查询：计算最近24小时各指标的统计值（自动剔除故障通道及超物理量程历史脏行）
+        metrics = ('temp', 'air_humi', 'soil_humi', 'light', 'ph', 'co2')
+        select_parts = []
+        for metric in metrics:
+            expr = healthy_metric_sql(metric)
+            select_parts.append(f"AVG({expr}), MAX({expr}), MIN({expr})")
+        sql = f"""
+            SELECT {', '.join(select_parts)}
             FROM sensor_data
             WHERE time >= NOW() - INTERVAL '24 hours'
         """
@@ -355,19 +384,19 @@ def get_stats():
         
         cur.close()
 
-        # 处理无数据情况
-        if not row or row[0] is None:
+        # 处理无数据情况（逐项判空，单路传感器持续故障时不影响其余指标统计）
+        if not row:
             return jsonify({})
-            
-        # 构造统计结果字典，保留1位小数
-        stats = {
-            'temp': {'avg': round(float(row[0]), 1), 'max': round(float(row[1]), 1), 'min': round(float(row[2]), 1)},
-            'air_humi': {'avg': round(float(row[3]), 1), 'max': round(float(row[4]), 1), 'min': round(float(row[5]), 1)},
-            'soil_humi': {'avg': round(float(row[6]), 1), 'max': round(float(row[7]), 1), 'min': round(float(row[8]), 1)},
-            'light': {'avg': round(float(row[9]), 1), 'max': round(float(row[10]), 1), 'min': round(float(row[11]), 1)},
-            'ph': {'avg': round(float(row[12]), 1), 'max': round(float(row[13]), 1), 'min': round(float(row[14]), 1)},
-            'co2': {'avg': round(float(row[15]), 1), 'max': round(float(row[16]), 1), 'min': round(float(row[17]), 1)}
-        }
+
+        stats = {}
+        for idx, metric in enumerate(metrics):
+            avg_val, max_val, min_val = row[idx * 3], row[idx * 3 + 1], row[idx * 3 + 2]
+            if avg_val is not None and max_val is not None and min_val is not None:
+                stats[metric] = {
+                    'avg': round(float(avg_val), 1),
+                    'max': round(float(max_val), 1),
+                    'min': round(float(min_val), 1),
+                }
         return jsonify(stats)
     except Exception as e:
         # 错误处理
@@ -410,8 +439,9 @@ def export_data():
         conn = get_db()
         cur = conn.cursor()
         
-        # 动态构建 SQL 查询语句
-        query = f"SELECT time, {', '.join(fields)} FROM sensor_data "
+        # 动态构建 SQL 查询语句（剔除故障通道与超物理量程脏值，CSV 留空不输出伪造零值）
+        select_fields = ', '.join(f"{healthy_metric_sql(f)} AS {f}" for f in fields)
+        query = f"SELECT time, {select_fields} FROM sensor_data "
         sql_params = []
         conditions = []
         

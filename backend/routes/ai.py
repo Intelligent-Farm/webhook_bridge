@@ -38,6 +38,7 @@ from datetime import datetime
 from core.logger import log_info, log_warning, log_error
 from core.db import get_db
 from core.ranges import RANGES, get_status
+from core.sensor_health import mask_faulted_metrics, parse_health_mask
 from config import AI_CONFIG
 
 ai_bp = Blueprint('ai', __name__)
@@ -218,7 +219,7 @@ def get_latest_sensor_data():
 
         # 查询最新一条数据（按时间倒序，取第一条）
         cur.execute("""
-            SELECT time, temp, air_humi, soil_humi, light, ph, co2
+            SELECT time, temp, air_humi, soil_humi, light, ph, co2, health_mask
             FROM sensor_data
             ORDER BY time DESC
             LIMIT 1
@@ -230,15 +231,29 @@ def get_latest_sensor_data():
         if not row:
             return None
 
+        # 按健康掩码与物理量程清洗，防止 AI 基于故障 0.0 或超界脏值给出错误农事建议
+        row_health = parse_health_mask(row[7] if len(row) > 7 else None)
+        cleaned = mask_faulted_metrics(
+            {
+                'temp': row[1],
+                'air_humi': row[2],
+                'soil_humi': row[3],
+                'light': row[4],
+                'ph': row[5],
+                'co2': row[6],
+            },
+            row_health,
+        )
+
         # 构造返回数据，时间转换为可读格式
         return {
             'time': row[0].strftime('%Y-%m-%d %H:%M:%S') if row[0] else datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-            'temp': row[1],
-            'air_humi': row[2],
-            'soil_humi': row[3],
-            'light': row[4],
-            'ph': row[5],
-            'co2': row[6]
+            'temp': cleaned['temp'],
+            'air_humi': cleaned['air_humi'],
+            'soil_humi': cleaned['soil_humi'],
+            'light': cleaned['light'],
+            'ph': cleaned['ph'],
+            'co2': cleaned['co2'],
         }
     except Exception as e:
         # 记录错误并返回 None
