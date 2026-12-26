@@ -73,3 +73,13 @@ def broadcast_alerts(notifications):
 def broadcast_device_ack(ack):
     """Named hardware control ACK event, never interpreted as a sensor reading."""
     broadcast_sse(('device_ack', json.dumps(ack, ensure_ascii=False)))
+
+
+def broadcast_device_command(command_event):
+    """Named device command dispatch event (manual or auto), never a sensor reading."""
+    broadcast_sse(('device_command', json.dumps(command_event, ensure_ascii=False)))
+
+
+def broadcast_automation_update(summary):
+    """Named automation mode/rule change event, never a sensor reading."""
+    broadcast_sse(('automation_update', json.dumps(summary, ensure_ascii=False)))

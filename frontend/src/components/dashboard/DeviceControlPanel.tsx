@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Droplets, FlaskConical, Power, Sun, Wind } from 'lucide-react';
-import type { DeviceAckEvent, DeviceName, DeviceState } from '../../api/devices';
+import { Droplets, FlaskConical, Power, SlidersHorizontal, Sun, Wind } from 'lucide-react';
+import type { AutomationRule, DeviceAckEvent, DeviceName, DeviceState } from '../../api/devices';
 import { ACK_TIMEOUT_MS, useDeviceControl } from '../../hooks/useDeviceControl';
 import type { DeviceControlModel } from '../../hooks/useDeviceControl';
+import { METRICS } from '../../lib/sensors';
 import { Modal } from '../Modal';
+import { AutomationRulesPanel } from './AutomationRulesPanel';
 import { DeviceHistoryPanel } from './DeviceHistoryPanel';
 
 const devices = [
@@ -21,6 +23,16 @@ interface DeviceControlPanelProps {
   ackTimeoutMs?: number;
 }
 
+function summarizeRule(rule: AutomationRule): string {
+  const meta = METRICS[rule.metric];
+  const shortName = meta?.name ?? rule.metric;
+  const unit = meta?.unit ?? '';
+  if (rule.direction === 'below') {
+    return `${shortName} <${rule.trigger_threshold}${unit}开 / >${rule.release_threshold}${unit}关`;
+  }
+  return `${shortName} >${rule.trigger_threshold}${unit}开 / <${rule.release_threshold}${unit}关`;
+}
+
 export function DeviceControlPanel({
   model: externalModel,
   onCommand,
@@ -28,6 +40,7 @@ export function DeviceControlPanel({
   ackTimeoutMs = ACK_TIMEOUT_MS,
 }: DeviceControlPanelProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
   const localModel = useDeviceControl({
     onLog: onCommand ? (message, level) => onCommand(message, level === 'error') : undefined,
     ackTimeoutMs,
@@ -35,6 +48,8 @@ export function DeviceControlPanel({
     enabled: !externalModel,
   });
   const model = externalModel ?? localModel;
+  const isAuto = model.mode === 'auto';
+  const enabledRules = model.rules.filter(rule => rule.enabled);
 
   useEffect(() => {
     if (!externalModel && latestAck) {
@@ -60,20 +75,87 @@ export function DeviceControlPanel({
   }
 
   return <section className="surface device-control-panel" aria-labelledby="device-control-heading">
-    <header className="section-heading"><div><h2 id="device-control-heading">远程设备</h2></div><button type="button" className="text-button" onClick={() => setHistoryOpen(true)}>控制记录</button></header>
+    <header className="section-heading device-panel-header">
+      <div className="device-heading-title">
+        <h2 id="device-control-heading">远程设备</h2>
+        <span className={`device-mode-badge ${isAuto ? 'is-auto' : ''}`}>
+          {isAuto ? `自动联动 · ${enabledRules.length} 条规则` : '手动控制'}
+        </span>
+      </div>
+      <div className="device-header-actions">
+        <div className="mode-toggle" role="group" aria-label="设备控制模式切换">
+          <button
+            type="button"
+            className={!isAuto ? 'is-active' : ''}
+            aria-pressed={!isAuto}
+            disabled={model.modeBusy}
+            onClick={() => void model.setMode('manual')}
+          >
+            手动
+          </button>
+          <button
+            type="button"
+            className={isAuto ? 'is-active' : ''}
+            aria-pressed={isAuto}
+            disabled={model.modeBusy}
+            onClick={() => void model.setMode('auto')}
+          >
+            自动
+          </button>
+        </div>
+        <button type="button" className="text-button device-action-link" onClick={() => setRulesOpen(true)}>
+          <SlidersHorizontal size={13} />
+          联动规则
+        </button>
+        <button type="button" className="text-button device-action-link" onClick={() => setHistoryOpen(true)}>
+          控制记录
+        </button>
+      </div>
+    </header>
     <p className="device-notice" aria-live="polite">{model.notice}</p>
     <div className="device-grid">{devices.map(device => {
       const state = model.states[device.id];
       const active = state === 1;
       const busy = model.pending === device.id;
       const Icon = device.icon;
-      return <article className={`device-card ${active ? 'is-on' : ''}`} key={device.id} aria-label={`${device.label}控制`}>
+      const boundRule = enabledRules.find(rule => rule.device === device.id);
+      return <article className={`device-card ${active ? 'is-on' : ''} ${isAuto ? 'is-auto-locked' : ''}`} key={device.id} aria-label={`${device.label}控制`}>
         <span className="device-icon"><Icon size={21} /></span>
-        <div className="device-copy"><strong>{device.label}</strong><small>{device.detail}</small><span>{statusText(device.id, state)}</span></div>
-        <button type="button" role="switch" aria-checked={active} aria-label={`${active ? '关闭' : '开启'}${device.label}`} className="device-switch" disabled={model.pending !== null} onClick={() => void model.toggle(device.id, device.label)}><span />{busy && <i />}</button>
+        <div className="device-copy">
+          <strong>{device.label}</strong>
+          <small>{device.detail}</small>
+          <span>{statusText(device.id, state)}</span>
+          {boundRule && <em className="device-rule-chip">{summarizeRule(boundRule)}</em>}
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={active}
+          aria-label={`${active ? '关闭' : '开启'}${device.label}`}
+          title={isAuto ? '当前为自动模式，切换至手动模式后可人工操作' : undefined}
+          className="device-switch"
+          disabled={model.pending !== null || isAuto}
+          onClick={() => void model.toggle(device.id, device.label)}
+        >
+          <span />{busy && <i />}
+        </button>
       </article>;
     })}</div>
-    <footer className="device-footer"><span>硬件执行后自动回传确认状态</span></footer>
-    {historyOpen && <Modal title="设备控制记录" wide onClose={() => setHistoryOpen(false)}><DeviceHistoryPanel /></Modal>}
+    <footer className="device-footer">
+      <span>{isAuto ? '自动模式由阈值回差规则托管，切换手动可人工接管' : '硬件执行后自动回传确认状态'}</span>
+    </footer>
+    {rulesOpen && (
+      <Modal title="智能阈值联动规则" wide onClose={() => setRulesOpen(false)}>
+        <AutomationRulesPanel
+          onSaved={config => model.applyAutomationConfig(config)}
+          onClose={() => setRulesOpen(false)}
+        />
+      </Modal>
+    )}
+    {historyOpen && (
+      <Modal title="设备控制记录" wide onClose={() => setHistoryOpen(false)}>
+        <DeviceHistoryPanel />
+      </Modal>
+    )}
   </section>;
 }

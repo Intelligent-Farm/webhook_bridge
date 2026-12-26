@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { SensorData } from '../types';
 import type { AlertStreamEvent } from '../types/alerts';
-import type { DeviceAckEvent, DeviceName } from '../api/devices';
+import type { AutomationUpdateEvent, DeviceAckEvent, DeviceCommandEvent, DeviceName } from '../api/devices';
 
 const DEVICE_NAMES = new Set<DeviceName>(['fan', 'pump', 'light', 'valve', 'relay']);
 
@@ -10,11 +10,21 @@ interface UseSensorStreamOptions {
   onMessage?: (data: SensorData) => void;
   onAlerts?: (event: AlertStreamEvent) => void;
   onDeviceAck?: (event: DeviceAckEvent) => void;
+  onDeviceCommand?: (event: DeviceCommandEvent) => void;
+  onAutomationUpdate?: (event: AutomationUpdateEvent) => void;
   onConnect?: () => void;
   enabled?: boolean;
 }
 
-export function useSensorStream({ onMessage, onAlerts, onDeviceAck, onConnect, enabled = true }: UseSensorStreamOptions = {}) {
+export function useSensorStream({
+  onMessage,
+  onAlerts,
+  onDeviceAck,
+  onDeviceCommand,
+  onAutomationUpdate,
+  onConnect,
+  enabled = true,
+}: UseSensorStreamOptions = {}) {
   const [liveData, setLiveData] = useState<SensorData | null>(null);
   const [status, setStatus] = useState<ConnectionStatus>('disconnected');
   const [lastHeartbeat, setLastHeartbeat] = useState<Date | null>(null);
@@ -22,12 +32,16 @@ export function useSensorStream({ onMessage, onAlerts, onDeviceAck, onConnect, e
   const onMessageRef = useRef(onMessage);
   const onAlertsRef = useRef(onAlerts);
   const onDeviceAckRef = useRef(onDeviceAck);
+  const onDeviceCommandRef = useRef(onDeviceCommand);
+  const onAutomationUpdateRef = useRef(onAutomationUpdate);
   const onConnectRef = useRef(onConnect);
   useEffect(() => {
     onAlertsRef.current = onAlerts;
     onDeviceAckRef.current = onDeviceAck;
+    onDeviceCommandRef.current = onDeviceCommand;
+    onAutomationUpdateRef.current = onAutomationUpdate;
     onConnectRef.current = onConnect;
-  }, [onAlerts, onDeviceAck, onConnect]);
+  }, [onAlerts, onDeviceAck, onDeviceCommand, onAutomationUpdate, onConnect]);
   useEffect(() => { onMessageRef.current = onMessage; }, [onMessage]);
   const reconnect = useCallback(() => setGeneration(value => value + 1), []);
 
@@ -50,6 +64,8 @@ export function useSensorStream({ onMessage, onAlerts, onDeviceAck, onConnect, e
         source.removeEventListener('heartbeat', heartbeat);
         source.removeEventListener('alerts', alerts);
         source.removeEventListener('device_ack', deviceAck);
+        source.removeEventListener('device_command', deviceCommand);
+        source.removeEventListener('automation_update', automationUpdate);
         source.close();
         source = null;
       }
@@ -95,6 +111,36 @@ export function useSensorStream({ onMessage, onAlerts, onDeviceAck, onConnect, e
         }
       } catch { /* Malformed ACK events must never become sensor readings. */ }
     };
+    const deviceCommand = (event: Event) => {
+      if (disposed) return;
+      heartbeat();
+      try {
+        const payload = JSON.parse((event as MessageEvent).data);
+        if (
+          payload &&
+          typeof payload === 'object' &&
+          DEVICE_NAMES.has(payload.device) &&
+          (payload.state === 0 || payload.state === 1) &&
+          (payload.source === 'manual' || payload.source === 'auto')
+        ) {
+          onDeviceCommandRef.current?.(payload as DeviceCommandEvent);
+        }
+      } catch { /* Malformed command events must never become sensor readings. */ }
+    };
+    const automationUpdate = (event: Event) => {
+      if (disposed) return;
+      heartbeat();
+      try {
+        const payload = JSON.parse((event as MessageEvent).data);
+        if (
+          payload &&
+          typeof payload === 'object' &&
+          (payload.mode === 'manual' || payload.mode === 'auto')
+        ) {
+          onAutomationUpdateRef.current?.(payload as AutomationUpdateEvent);
+        }
+      } catch { /* Malformed automation events must never become sensor readings. */ }
+    };
     const connect = () => {
       if (disposed) return;
       close();
@@ -107,6 +153,8 @@ export function useSensorStream({ onMessage, onAlerts, onDeviceAck, onConnect, e
       current.addEventListener('heartbeat', heartbeat);
       current.addEventListener('alerts', alerts);
       current.addEventListener('device_ack', deviceAck);
+      current.addEventListener('device_command', deviceCommand);
+      current.addEventListener('automation_update', automationUpdate);
       current.onmessage = event => {
         if (disposed || source !== current) return;
         heartbeat();

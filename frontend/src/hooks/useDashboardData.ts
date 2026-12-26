@@ -6,13 +6,15 @@ import { timestamp } from '../lib/sensors';
 import { useSensorStream } from './useSensorStream';
 import type { SensorData, SensorStats, RangesMap } from '../types';
 import type { AlertStreamEvent } from '../types/alerts';
-import type { DeviceAckEvent } from '../api/devices';
+import type { AutomationUpdateEvent, DeviceAckEvent, DeviceCommandEvent } from '../api/devices';
 
 export function useDashboardData(
   onReading: (data: SensorData) => void,
   onAlerts?: (event: AlertStreamEvent) => void,
   onConnect?: () => void,
   onDeviceAck?: (event: DeviceAckEvent) => void,
+  onDeviceCommand?: (event: DeviceCommandEvent) => void,
+  onAutomationUpdate?: (event: AutomationUpdateEvent) => void,
 ) {
   const [latest, setLatest] = useState<SensorData | null>(null);
   const [stats, setStats] = useState<SensorStats>({});
@@ -23,7 +25,14 @@ export function useDashboardData(
   const accept = useCallback((data: SensorData) => {
     setLatest(previous => previous && timestamp(previous.time) > timestamp(data.time) ? previous : data);
   }, []);
-  const stream = useSensorStream({ onMessage: data => { accept(data); onReading(data); }, onAlerts, onDeviceAck, onConnect });
+  const stream = useSensorStream({
+    onMessage: data => { accept(data); onReading(data); },
+    onAlerts,
+    onDeviceAck,
+    onDeviceCommand,
+    onAutomationUpdate,
+    onConnect,
+  });
   const refresh = useCallback(async () => {
     controller.current?.abort();
     const request = new AbortController();

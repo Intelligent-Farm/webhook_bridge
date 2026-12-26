@@ -38,6 +38,8 @@ export function Dashboard() {
     alertModel.onAlerts,
     handleStreamConnect,
     deviceModel.onDeviceAck,
+    deviceModel.onDeviceCommand,
+    deviceModel.onAutomationUpdate,
   );
   const [trendFocus, setTrendFocus] = useState<SensorKey | null>(null);
   const [trendRange, setTrendRange] = useState<AlertTrendRange | null>(null);

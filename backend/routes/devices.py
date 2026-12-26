@@ -10,6 +10,7 @@
     GET  /api/devices/history  - 查询服务端持久化的控制指令与 ACK 审计记录
     POST /api/control_ack      - 接收 EMQX Webhook 转发的硬件控制 ACK 回执
 """
+from datetime import datetime
 import json
 from flask import Blueprint, jsonify, request, session
 
@@ -21,13 +22,15 @@ from core.device_control import (
     record_device_ack,
 )
 from core.device_control_store import (
+    SOURCE_LABELS,
+    VALID_LOG_SOURCES,
     fetch_device_acks,
     fetch_device_control_logs,
     save_device_ack,
     save_device_command,
 )
 from core.logger import log_error, log_info, log_warning
-from core.sse import broadcast_device_ack
+from core.sse import broadcast_device_ack, broadcast_device_command
 
 devices_bp = Blueprint('devices', __name__)
 
@@ -111,6 +114,9 @@ def get_devices_history():
     device = request.args.get('device')
     if device is not None and device != '' and device not in DEVICE_NAMES:
         return jsonify({'code': 400, 'message': '无效的设备名称'}), 400
+    source = request.args.get('source')
+    if source is not None and source != '' and source not in VALID_LOG_SOURCES:
+        return jsonify({'code': 400, 'message': '无效的控制来源，仅支持 manual/auto/hardware'}), 400
     raw_limit = request.args.get('limit', '50')
     try:
         limit = int(raw_limit)
@@ -121,7 +127,12 @@ def get_devices_history():
 
     try:
         conn = get_db()
-        rows = fetch_device_control_logs(conn, device=device or None, limit=limit)
+        rows = fetch_device_control_logs(
+            conn,
+            device=device or None,
+            limit=limit,
+            source=source or None,
+        )
         return jsonify({'code': 0, 'data': rows}), 200
     except Exception as exc:
         log_error(f"Error in /devices/history: {exc}")
@@ -174,12 +185,22 @@ def control_device():
         log_error(f"Failed to publish device command: {exc}")
         return jsonify({'code': 503, 'message': '设备指令发布失败，请检查 MQTT 服务'}), 503
 
+    actor = session.get('username')
     try:
         conn = get_db()
-        save_device_command(conn, command['device'], command['state'], actor=session.get('username'))
+        save_device_command(conn, command['device'], command['state'], actor=actor, source='manual')
         conn.commit()
     except Exception as exc:
         log_warning(f"Failed to persist device command: {exc}")
 
-    log_info(f"Device command published: device={command['device']}, state={command['state']}")
+    broadcast_device_command({
+        'device': command['device'],
+        'state': command['state'],
+        'source': 'manual',
+        'source_label': SOURCE_LABELS['manual'],
+        'actor': actor,
+        'reason': None,
+        'created_at': datetime.now().isoformat(timespec='seconds'),
+    })
+    log_info(f"Device command published: device={command['device']}, state={command['state']}, source=manual")
     return jsonify({'code': 0, 'message': '指令已发布', 'data': command}), 200

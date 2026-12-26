@@ -35,6 +35,7 @@ from core.db import get_db
 from core.sse import add_sse_client, remove_sse_client, broadcast_sse, broadcast_alerts, sse_clients
 from core.alert_store import process_reading
 from core.alert_engine import finite_number
+from core.automation_store import process_automation_for_reading
 from core.ranges import RANGES
 from core.trend_service import (
     normalize_timezone_bounds,
@@ -177,6 +178,12 @@ def handle_sensor_data():
         push_str = json.dumps(push_data, ensure_ascii=False)
         broadcast_sse(push_str)
         broadcast_alerts(notifications)
+
+        # 传感数据入库并推送后再执行智能阈值联动（联动异常绝不影响数据上报）
+        try:
+            process_automation_for_reading(conn, {**payload, 'time': timestamp_unix})
+        except Exception as auto_exc:
+            log_warning(f"Automation evaluation skipped due to error: {auto_exc}")
 
         # 记录成功日志
         log_info(f"Data inserted successfully: temp={temp}, air_humi={air_humi}, time={timestamp_unix}")

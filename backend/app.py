@@ -42,6 +42,7 @@ from datetime import timedelta
 from core.logger import init_logger
 from core.db import init_db_pool, close_db, close_db_pool
 from routes.api import api_bp
+from routes.automation import automation_bp
 from routes.devices import devices_bp
 from routes.views import views_bp
 from routes.auth import auth_bp
@@ -82,6 +83,7 @@ atexit.register(close_db_pool)
 # 注册蓝图
 app.register_blueprint(api_bp, url_prefix='/api')
 app.register_blueprint(devices_bp, url_prefix='/api')
+app.register_blueprint(automation_bp, url_prefix='/api/automation')
 app.register_blueprint(views_bp, url_prefix='/')
 app.register_blueprint(auth_bp, url_prefix='/auth')
 app.register_blueprint(ai_bp, url_prefix='/api/ai')

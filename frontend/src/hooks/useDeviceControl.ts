@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { deviceApi } from '../api/devices';
-import type { DeviceAckEvent, DeviceName, DeviceState } from '../api/devices';
+import { automationApi, deviceApi } from '../api/devices';
+import type {
+  AutomationConfig,
+  AutomationMode,
+  AutomationRule,
+  AutomationUpdateEvent,
+  DeviceAckEvent,
+  DeviceCommandEvent,
+  DeviceName,
+  DeviceState,
+} from '../api/devices';
 import { errorMessage } from '../lib/errors';
 
 export const ACK_TIMEOUT_MS = 8000;
@@ -33,6 +42,9 @@ export function useDeviceControl({
   const [ackStatus, setAckStatus] = useState<Partial<Record<DeviceName, DeviceAckStatus>>>({});
   const [pending, setPending] = useState<DeviceName | null>(null);
   const [notice, setNotice] = useState('选择设备开关，下发单设备控制指令');
+  const [mode, setModeState] = useState<AutomationMode>('manual');
+  const [rules, setRules] = useState<AutomationRule[]>([]);
+  const [modeBusy, setModeBusy] = useState(false);
 
   const timersRef = useRef<Partial<Record<DeviceName, ReturnType<typeof setTimeout>>>>({});
   const onLogRef = useRef(onLog);
@@ -48,6 +60,18 @@ export function useDeviceControl({
     }
   }, []);
 
+  const armAckTimer = useCallback((device: DeviceName, label: string) => {
+    clearTimer(device);
+    timersRef.current[device] = setTimeout(() => {
+      delete timersRef.current[device];
+      setAckStatus(previous => (previous[device] === 'pending' ? { ...previous, [device]: 'timeout' } : previous));
+      const warnMsg = `${label}未收到硬件回执，请检查设备状态`;
+      setNotice(warnMsg);
+      onLogRef.current?.(warnMsg, 'warn');
+      toast.warning(warnMsg);
+    }, ackTimeoutMs);
+  }, [ackTimeoutMs, clearTimer]);
+
   useEffect(() => {
     const timers = timersRef.current;
     return () => {
@@ -58,6 +82,21 @@ export function useDeviceControl({
       }
     };
   }, []);
+
+  const applyAutomationConfig = useCallback((config: AutomationConfig | undefined) => {
+    if (!config) return;
+    if (config.mode === 'manual' || config.mode === 'auto') {
+      setModeState(config.mode);
+    }
+    if (Array.isArray(config.rules)) {
+      setRules(config.rules);
+    }
+  }, []);
+
+  const refreshAutomation = useCallback(() => {
+    if (!enabled) return;
+    void automationApi.getConfig().then(applyAutomationConfig).catch(() => {});
+  }, [applyAutomationConfig, enabled]);
 
   const refresh = useCallback(() => {
     if (!enabled) return;
@@ -83,7 +122,8 @@ export function useDeviceControl({
         return next;
       });
     }).catch(() => {});
-  }, [enabled]);
+    refreshAutomation();
+  }, [enabled, refreshAutomation]);
 
   useEffect(() => {
     if (enabled && autoLoad) refresh();
@@ -112,14 +152,56 @@ export function useDeviceControl({
     }
   }, [clearTimer]);
 
+  const onDeviceCommand = useCallback((event: DeviceCommandEvent) => {
+    const label = DEVICE_LABELS[event.device];
+    setStates(previous => ({ ...previous, [event.device]: event.state }));
+    setAckStatus(previous => ({ ...previous, [event.device]: 'pending' }));
+    armAckTimer(event.device, label);
+
+    if (event.source === 'auto') {
+      const message = event.reason
+        ? `自动联动：${event.reason}`
+        : `自动联动：已下发${label}${event.state ? '开启' : '关闭'}指令`;
+      setNotice(message);
+      onLogRef.current?.(message, 'info');
+      toast.info(message);
+    }
+  }, [armAckTimer]);
+
+  const onAutomationUpdate = useCallback((event: AutomationUpdateEvent) => {
+    setModeState(event.mode);
+    refreshAutomation();
+  }, [refreshAutomation]);
+
+  const setMode = useCallback(async (nextMode: AutomationMode) => {
+    if (modeBusy || nextMode === mode) return;
+    setModeBusy(true);
+    try {
+      const updated = await automationApi.setMode(nextMode);
+      applyAutomationConfig(updated);
+      const message = nextMode === 'auto'
+        ? '已切换为自动模式，设备将按阈值规则自动联动控制'
+        : '已切换为手动模式，可人工点击开关控制设备';
+      setNotice(message);
+      onLogRef.current?.(message, 'info');
+      toast.success(message);
+    } catch (error) {
+      const message = `切换控制模式失败：${errorMessage(error)}`;
+      setNotice(message);
+      onLogRef.current?.(message, 'error');
+      toast.error(message);
+    } finally {
+      setModeBusy(false);
+    }
+  }, [applyAutomationConfig, mode, modeBusy]);
+
   const toggle = useCallback(async (device: DeviceName, label: string) => {
-    if (pending) return;
+    if (pending || mode === 'auto') return;
     const next: DeviceState = states[device] === 1 ? 0 : 1;
     setPending(device);
     setNotice(`正在${next ? '开启' : '关闭'}${label}…`);
     try {
       await deviceApi.control(device, next);
-      clearTimer(device);
       setStates(previous => ({ ...previous, [device]: next }));
       setAckStatus(previous => ({ ...previous, [device]: 'pending' }));
       const message = `${label}${next ? '开启' : '关闭'}指令已发布`;
@@ -128,14 +210,7 @@ export function useDeviceControl({
       toast.success(message);
 
       /* 一次性超时倒计时：仅在未收到对应硬件 ACK 时触发一次提醒，收到 ACK 立即销毁 */
-      timersRef.current[device] = setTimeout(() => {
-        delete timersRef.current[device];
-        setAckStatus(previous => (previous[device] === 'pending' ? { ...previous, [device]: 'timeout' } : previous));
-        const warnMsg = `${label}未收到硬件回执，请检查设备状态`;
-        setNotice(warnMsg);
-        onLogRef.current?.(warnMsg, 'warn');
-        toast.warning(warnMsg);
-      }, ackTimeoutMs);
+      armAckTimer(device, label);
     } catch (error) {
       const message = `${label}指令发送失败：${errorMessage(error)}`;
       setNotice(message);
@@ -144,9 +219,25 @@ export function useDeviceControl({
     } finally {
       setPending(null);
     }
-  }, [ackTimeoutMs, clearTimer, pending, states]);
+  }, [armAckTimer, mode, pending, states]);
 
-  return { states, ackStatus, pending, notice, toggle, onDeviceAck, refresh };
+  return {
+    states,
+    ackStatus,
+    pending,
+    notice,
+    mode,
+    rules,
+    modeBusy,
+    toggle,
+    setMode,
+    applyAutomationConfig,
+    onDeviceAck,
+    onDeviceCommand,
+    onAutomationUpdate,
+    refresh,
+    refreshAutomation,
+  };
 }
 
 export type DeviceControlModel = ReturnType<typeof useDeviceControl>;
