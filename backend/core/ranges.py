@@ -76,7 +76,7 @@ RANGES = {
         'name': 'CO₂浓度', 'unit': 'ppm',
         'bands': [
             {'max': 300,  'state': 'alert',   'text': '浓度极低 · 光合停滞', 'inclusive': False},
-            {'max': 400,  'state': 'warning', 'text': '偏低 · 光合减弱', 'inclusive': False},
+            {'max': 350,  'state': 'warning', 'text': '偏低 · 光合减弱', 'inclusive': False},
             {'max': 800,  'state': 'good',    'text': '正常 · 生长佳'},
             {'max': 1000, 'state': 'warning', 'text': '偏高 · 注意'},
             {'max': None, 'state': 'alert',   'text': '过高 · 注意通风'},
