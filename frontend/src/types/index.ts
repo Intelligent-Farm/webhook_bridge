@@ -9,6 +9,16 @@ export interface SensorData {
   ph: number | null;
   co2: number | null;
   health_mask?: number | null;
+  is_backfill?: boolean;
+  received_at?: string | null;
+  backfill_active?: boolean;
+  backfill_data_time?: string | null;
+}
+
+export interface BackfillState {
+  receivedAt: number;
+  dataTime: string | number | null;
+  count: number;
 }
 
 export interface MetricStat {

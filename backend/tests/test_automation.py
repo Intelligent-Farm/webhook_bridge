@@ -1,6 +1,7 @@
 """Unit & route contract tests for smart threshold automation engine."""
 from datetime import datetime, timedelta
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -461,7 +462,7 @@ class AutomationStoreAndRouteTests(unittest.TestCase):
              patch('routes.api.broadcast_sse') as sse, \
              patch('routes.api.broadcast_alerts'), \
              patch('routes.api.process_automation_for_reading', side_effect=RuntimeError('auto boom')) as auto_fn:
-            resp = self.client.post('/api/sensor_data', json={'time': 1780000000, 'soil_humi': 22.0, 'temp': 25.0})
+            resp = self.client.post('/api/sensor_data', json={'time': int(time.time()), 'soil_humi': 22.0, 'temp': 25.0})
         self.assertEqual(resp.status_code, 200)
         db.return_value.commit.assert_called_once()
         sse.assert_called_once()

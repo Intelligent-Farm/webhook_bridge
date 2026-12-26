@@ -48,7 +48,12 @@ export function Dashboard() {
     deviceModel.refresh();
   }, [alertModel.refresh, deviceModel.refresh]);
   const data = useDashboardData(
-    reading => addLog(`收到传感器数据：温度 ${formatValue(reading.temp)} ℃ · 空气湿度 ${formatValue(reading.air_humi)}% · 土壤湿度 ${formatValue(reading.soil_humi)}%`, 'stream'),
+    reading => addLog(
+      reading.is_backfill
+        ? `收到历史补传数据（采集于 ${formatTime(reading.time)}）：温度 ${formatValue(reading.temp)} ℃ · 空气湿度 ${formatValue(reading.air_humi)}% · 土壤湿度 ${formatValue(reading.soil_humi)}%`
+        : `收到传感器数据：温度 ${formatValue(reading.temp)} ℃ · 空气湿度 ${formatValue(reading.air_humi)}% · 土壤湿度 ${formatValue(reading.soil_humi)}%`,
+      'stream',
+    ),
     alertModel.onAlerts,
     handleStreamConnect,
     deviceModel.onDeviceAck,
@@ -62,7 +67,7 @@ export function Dashboard() {
   const [leaving, setLeaving] = useState(false);
   const [now, setNow] = useState(Date.now());
   const previousStatus = useRef('');
-  const previousNodeState = useRef<'waiting' | 'online' | 'offline'>('waiting');
+  const previousNodeState = useRef<'waiting' | 'online' | 'backfilling' | 'offline'>('waiting');
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -80,12 +85,18 @@ export function Dashboard() {
 
   const latestTs = data.latest ? timestamp(data.latest.time) : NaN;
   const ageMs = Number.isFinite(latestTs) ? Math.max(0, now - latestTs) : NaN;
-  const nodeState: 'waiting' | 'online' | 'offline' = !data.latest
+  const backfillReceivedAt = data.lastBackfill?.receivedAt ?? NaN;
+  const backfillingActive = Number.isFinite(backfillReceivedAt) && Math.max(0, now - backfillReceivedAt) <= NODE_OFFLINE_THRESHOLD_MS;
+  const nodeState: 'waiting' | 'online' | 'backfilling' | 'offline' = !data.latest
     ? 'waiting'
-    : !Number.isFinite(latestTs) || ageMs > NODE_OFFLINE_THRESHOLD_MS
-      ? 'offline'
-      : 'online';
+    : Number.isFinite(latestTs) && ageMs <= NODE_OFFLINE_THRESHOLD_MS
+      ? 'online'
+      : backfillingActive
+        ? 'backfilling'
+        : 'offline';
   const stale = nodeState === 'offline';
+  const backfillingOnly = nodeState === 'backfilling';
+  const backfillDataTime = data.lastBackfill?.dataTime ?? data.latest?.time;
 
   useEffect(() => {
     const prev = previousNodeState.current;
@@ -93,8 +104,12 @@ export function Dashboard() {
     if (prev === 'online' && nodeState === 'offline') {
       addLog('采集节点超过 15 秒未上报新数据，已判定离线', 'warn');
       toast.warning('采集节点已离线，请检查供电或无线链路');
-    } else if (prev === 'offline' && nodeState === 'online') {
-      addLog('采集节点已恢复在线上报', 'info');
+    } else if (prev !== 'backfilling' && nodeState === 'backfilling') {
+      addLog('网关正在回补断网期间的 Flash 历史缓存（当前尚未收到采集节点实时数据）', 'info');
+    } else if (prev === 'backfilling' && nodeState === 'offline') {
+      addLog('历史缓存补传已结束，采集节点仍未恢复实时上报', 'warn');
+    } else if ((prev === 'offline' || prev === 'backfilling') && nodeState === 'online') {
+      addLog('采集节点已恢复实时在线上报', 'info');
     }
   }, [nodeState, addLog]);
 
@@ -125,23 +140,27 @@ export function Dashboard() {
   const nodePillText =
     nodeState === 'online'
       ? `节点在线 · ${formatRelativeAge(data.latest?.time, now)}`
-      : nodeState === 'offline'
-        ? `节点离线 · 已失联 ${formatRelativeAge(data.latest?.time, now, true)}`
-        : '等待节点上报';
+      : nodeState === 'backfilling'
+        ? '历史补传中 · 节点未上报'
+        : nodeState === 'offline'
+          ? `节点离线 · 已失联 ${formatRelativeAge(data.latest?.time, now, true)}`
+          : '等待节点上报';
 
   const summaryStatusText = !data.latest
     ? '等待有效读数'
-    : stale
-      ? '采集节点离线'
-      : faultedMetrics.length && alerts.length
-        ? `${alerts.length} 项告警 · ${faultedMetrics.length} 项故障`
-        : faultedMetrics.length
-          ? `${faultedMetrics.length} 项传感器故障`
-          : alerts.length
-            ? `${alerts.length} 项需要关注`
-            : known < 6
-              ? '部分指标缺失'
-              : '各项指标适宜';
+    : backfillingOnly
+      ? '网关补传中（节点离线）'
+      : stale
+        ? '采集节点离线'
+        : faultedMetrics.length && alerts.length
+          ? `${alerts.length} 项告警 · ${faultedMetrics.length} 项故障`
+          : faultedMetrics.length
+            ? `${faultedMetrics.length} 项传感器故障`
+            : alerts.length
+              ? `${alerts.length} 项需要关注`
+              : known < 6
+                ? '部分指标缺失'
+                : '各项指标适宜';
 
   return (
     <div className="app-shell">
@@ -169,14 +188,16 @@ export function Dashboard() {
             <span
               className={`node-pill ${nodeState}`}
               title={
-                nodeState === 'offline'
-                  ? '超过 15 秒未收到采集节点上报，请检查节点或网关连接'
-                  : healthyChannels !== null
-                    ? `硬件传感通道健康：${healthyChannels}/${SENSOR_HEALTH_CHANNEL_COUNT}`
-                    : '采集节点实时心跳状态（15 秒超时判定离线）'
+                nodeState === 'backfilling'
+                  ? '网关在线，正在回补 W25Q64 历史缓存数据，但采集节点当前未上报新的实时数据'
+                  : nodeState === 'offline'
+                    ? '超过 15 秒未收到采集节点上报，请检查节点或网关连接'
+                    : healthyChannels !== null
+                      ? `硬件传感通道健康：${healthyChannels}/${SENSOR_HEALTH_CHANNEL_COUNT}`
+                      : '采集节点实时心跳状态（15 秒超时判定离线）'
               }
             >
-              <Radio size={14} />
+              {nodeState === 'backfilling' ? <RefreshCw size={13} className="spin" /> : <Radio size={14} />}
               {nodePillText}
             </span>
             <span className={`connection ${data.status}`} title="服务器实时推送连接状态">
@@ -256,12 +277,12 @@ export function Dashboard() {
               )}
               <section className="overview-strip" aria-label="监测状态摘要">
                 <div className="overview-item">
-                  <span className={`summary-icon${stale ? ' danger' : faultedMetrics.length ? ' amber' : ''}`}>
-                    {stale || faultedMetrics.length ? <TriangleAlert size={21} /> : <CircleCheck size={21} />}
+                  <span className={`summary-icon${stale ? ' danger' : backfillingOnly || faultedMetrics.length ? ' amber' : ''}`}>
+                    {backfillingOnly ? <RefreshCw size={20} className="spin" /> : stale || faultedMetrics.length ? <TriangleAlert size={21} /> : <CircleCheck size={21} />}
                   </span>
                   <div>
                     <small>环境与节点状态</small>
-                    <strong className={stale ? 'danger-text' : ''}>{summaryStatusText}</strong>
+                    <strong className={stale ? 'danger-text' : backfillingOnly ? 'amber-text' : ''}>{summaryStatusText}</strong>
                   </div>
                 </div>
                 <div className="overview-item">
@@ -279,20 +300,39 @@ export function Dashboard() {
                   </div>
                 </div>
                 <div className="overview-item last-reading">
-                  <span className={`summary-icon${stale ? ' danger' : ''}`}>
+                  <span className={`summary-icon${stale ? ' danger' : backfillingOnly ? ' amber' : ''}`}>
                     <Clock3 size={21} />
                   </span>
                   <div>
-                    <small>最近一次上报</small>
-                    <strong className={stale ? 'danger-text' : ''}>
-                      {formatTime(data.latest?.time)}
+                    <small>{backfillingOnly ? '历史回补进度' : '最近一次上报'}</small>
+                    <strong className={stale ? 'danger-text' : backfillingOnly ? 'amber-text' : ''}>
+                      {formatTime(backfillingOnly ? backfillDataTime : data.latest?.time)}
                       {data.latest && (
-                        <span> · {stale ? `已失联 ${formatRelativeAge(data.latest.time, now, true)}` : formatRelativeAge(data.latest.time, now)}</span>
+                        <span>
+                          {' · '}
+                          {backfillingOnly
+                            ? '网关正在回补缓存'
+                            : stale
+                              ? `已失联 ${formatRelativeAge(data.latest.time, now, true)}`
+                              : formatRelativeAge(data.latest.time, now)}
+                        </span>
                       )}
                     </strong>
                   </div>
                 </div>
               </section>
+              {backfillingOnly && (
+                <p className="stale-notice backfill-notice" role="status">
+                  网关在线，正在回补断网期间的 Flash 历史缓存（已补传至 {formatTime(backfillDataTime)}
+                  {data.lastBackfill?.count ? `，本次已收 ${data.lastBackfill.count} 条` : ''}
+                  ）。采集节点当前未上报实时数据（距最新读数 {formatRelativeAge(data.latest?.time, now, true)}），历史补传期间已自动跳过自动联动与实时告警。
+                </p>
+              )}
+              {nodeState === 'online' && backfillingActive && (
+                <p className="stale-notice backfill-notice" role="status">
+                  采集节点实时在线，同时网关正在后台回补断网期间的 Flash 历史缓存（已补传至 {formatTime(backfillDataTime)}），历史补传不会触发自动联动。
+                </p>
+              )}
               {stale && (
                 <p className="stale-notice offline-notice" role="status">
                   采集节点超过 15 秒未上报新数据（已失联 {formatRelativeAge(data.latest?.time, now, true)}）。以下保留最近缓存读数，请检查采集节点或网关供电与无线连接。
@@ -310,6 +350,9 @@ export function Dashboard() {
                         <span className={`count-badge${healthyChannels < SENSOR_HEALTH_CHANNEL_COUNT ? ' is-warn' : ' is-good'}`}>
                           传感 {healthyChannels}/{SENSOR_HEALTH_CHANNEL_COUNT} 正常
                         </span>
+                      )}
+                      {backfillingActive && (
+                        <span className="count-badge is-warn">历史缓存补传中</span>
                       )}
                     </h2>
                   </div>

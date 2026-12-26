@@ -23,6 +23,8 @@ API 路由模块
 """
 from flask import Blueprint, request, jsonify, Response
 import json
+import threading
+import time
 import traceback
 import queue
 import csv
@@ -50,6 +52,61 @@ from core.trend_service import (
 
 # 创建 API 蓝图，注册到 Flask 应用
 api_bp = Blueprint('api', __name__)
+
+# 历史缓存补传判定阈值（秒）：采集时间落后服务器当前时间超过 15 秒即视为网关离线补传记录
+BACKFILL_LAG_SECONDS = 15.0
+
+_ingest_lock = threading.Lock()
+_ingest_state = {
+    'last_ingest_unix': None,
+    'last_ingest_at': None,
+    'last_backfill_unix': None,
+    'last_backfill_at': None,
+    'last_backfill_data_time': None,
+}
+
+
+def _now_unix() -> float:
+    """返回当前服务器 Unix 时间戳（独立封装以便单元测试精确注入时间）。"""
+    return time.time()
+
+
+def _record_ingest(server_now: float, reading_time_iso: str, is_backfill: bool) -> str:
+    """记录最近一次网关上报与历史补传到达时间，供 /api/latest 区分离线与补传状态。"""
+    received_at = datetime.fromtimestamp(server_now).isoformat()
+    with _ingest_lock:
+        _ingest_state['last_ingest_unix'] = server_now
+        _ingest_state['last_ingest_at'] = received_at
+        if is_backfill:
+            _ingest_state['last_backfill_unix'] = server_now
+            _ingest_state['last_backfill_at'] = received_at
+            _ingest_state['last_backfill_data_time'] = reading_time_iso
+    return received_at
+
+
+def _get_ingest_status(server_now: float) -> dict:
+    """读取当前网关最近上报与 15 秒内历史补传活跃状态。"""
+    with _ingest_lock:
+        last_ingest_at = _ingest_state['last_ingest_at']
+        last_backfill_unix = _ingest_state['last_backfill_unix']
+        last_backfill_data_time = _ingest_state['last_backfill_data_time']
+
+    backfill_active = (
+        last_backfill_unix is not None
+        and (server_now - last_backfill_unix) <= BACKFILL_LAG_SECONDS
+    )
+    return {
+        'received_at': last_ingest_at,
+        'backfill_active': backfill_active,
+        'backfill_data_time': last_backfill_data_time if backfill_active else None,
+    }
+
+
+def _reset_ingest_state() -> None:
+    """重置内存中的上报状态（仅供单元测试隔离使用）。"""
+    with _ingest_lock:
+        for key in _ingest_state:
+            _ingest_state[key] = None
 
 
 # ==============================================================================
@@ -152,6 +209,9 @@ def handle_sensor_data():
         except (ValueError, OverflowError, OSError):
             return jsonify(code=400, message='time 超出有效范围'), 400
 
+        server_now = _now_unix()
+        is_backfill = (server_now - float(timestamp_unix)) > BACKFILL_LAG_SECONDS
+
         # 按硬件健康掩码与传感器物理量程清洗异常通道，避免故障 0.0 或越界噪声污染入库/统计/趋势
         sanitized = mask_faulted_metrics(extracted_data, health_mask)
         temp_clean = sanitized['temp']
@@ -182,13 +242,16 @@ def handle_sensor_data():
             'co2': co2_clean,
             'time': timestamp_unix,
         }
-        notifications = process_reading(conn, alert_reading)
+        # 历史缓存补传仅入库与推送前端，跳过实时告警与自动联动，防止陈旧读数误触发设备或告警风暴
+        notifications = [] if is_backfill else process_reading(conn, alert_reading)
         conn.commit()
         
         cur.close()
         # 连接由 teardown_appcontext 自动归还连接池
 
-        # 推送新数据到所有在线的 SSE 客户端（实时更新前端）
+        received_at = _record_ingest(server_now, reading_time, is_backfill)
+
+        # 推送新数据到所有在线的 SSE 客户端（携带 is_backfill 便于前端区分离线补传与节点失联）
         push_data = {
             'time': reading_time,
             'temp': temp_clean,
@@ -198,23 +261,30 @@ def handle_sensor_data():
             'ph': ph_clean,
             'co2': co2_clean,
             'health_mask': health_mask,
+            'is_backfill': is_backfill,
+            'received_at': received_at,
         }
         push_str = json.dumps(push_data, ensure_ascii=False)
         broadcast_sse(push_str)
-        broadcast_alerts(notifications)
+        if notifications:
+            broadcast_alerts(notifications)
 
-        # 传感数据入库并推送后再执行智能阈值联动（联动异常绝不影响数据上报）
-        try:
-            process_automation_for_reading(
-                conn,
-                {**alert_reading, 'health_mask': health_mask},
-            )
-        except Exception as auto_exc:
-            log_warning(f"Automation evaluation skipped due to error: {auto_exc}")
+        # 仅实时数据触发智能阈值联动（历史补传跳过，联动异常绝不影响数据上报）
+        if not is_backfill:
+            try:
+                process_automation_for_reading(
+                    conn,
+                    {**alert_reading, 'health_mask': health_mask},
+                )
+            except Exception as auto_exc:
+                log_warning(f"Automation evaluation skipped due to error: {auto_exc}")
 
         # 记录成功日志
-        log_info(f"Data inserted successfully: temp={temp_clean}, air_humi={air_humi_clean}, time={timestamp_unix}")
-        return jsonify({"code": 0, "message": "success"}), 200
+        log_info(
+            f"{'Backfill' if is_backfill else 'Live'} data inserted successfully: "
+            f"temp={temp_clean}, air_humi={air_humi_clean}, time={timestamp_unix}"
+        )
+        return jsonify({"code": 0, "message": "success", "is_backfill": is_backfill}), 200
 
     except psycopg2.Error as e:
         # 数据库错误处理（约束违反、类型错误等）
@@ -329,6 +399,7 @@ def latest_data():
             },
             row_health,
         )
+        ingest_status = _get_ingest_status(_now_unix())
         return jsonify({
             'time': row[0].isoformat() if row[0] else None,
             'temp': cleaned['temp'],
@@ -338,6 +409,9 @@ def latest_data():
             'ph': cleaned['ph'],
             'co2': cleaned['co2'],
             'health_mask': row_health,
+            'received_at': ingest_status['received_at'],
+            'backfill_active': ingest_status['backfill_active'],
+            'backfill_data_time': ingest_status['backfill_data_time'],
         })
     except Exception as e:
         # 错误处理

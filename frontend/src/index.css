@@ -707,12 +707,18 @@ select { cursor: pointer; }
 /* Node heartbeat status pill & per-sensor hardware fault presentation */
 .node-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 10px; font-weight: 600; border: 1px solid hsl(var(--border)); background: hsl(var(--background)); color: hsl(var(--muted-foreground)); white-space: nowrap; }
 .node-pill.online { color: hsl(var(--primary)); background: hsl(var(--primary) / .08); border-color: hsl(var(--primary) / .24); }
+.node-pill.backfilling { color: #a17424; background: #b8903214; border-color: #b8903240; }
+.dark .node-pill.backfilling { color: hsl(var(--warning-ink)); background: #b8903224; border-color: #b8903252; }
 .node-pill.offline { color: #b6433d; background: hsl(0 65% 50% / .08); border-color: hsl(0 65% 50% / .26); }
 .dark .node-pill.offline { color: #f39790; background: hsl(0 65% 50% / .14); border-color: hsl(0 65% 50% / .32); }
 .summary-icon.danger { color: #c4483e; background: hsl(0 65% 50% / .09); }
 .dark .summary-icon.danger { color: #f39790; background: hsl(0 65% 50% / .15); }
 .danger-text { color: #b6433d; }
 .dark .danger-text { color: #f39790; }
+.amber-text { color: #a17424; }
+.dark .amber-text { color: hsl(var(--warning-ink)); }
+.backfill-notice { color: #9c6f20; background: #b8903212; border: 1px solid #b8903238; }
+.dark .backfill-notice { color: hsl(var(--warning-ink)); background: #b890321f; border-color: #b890324a; }
 .offline-notice { color: #b6433d; background: hsl(0 65% 50% / .08); border: 1px solid hsl(0 65% 50% / .2); }
 .dark .offline-notice { color: #f39790; background: hsl(0 65% 50% / .14); border-color: hsl(0 65% 50% / .28); }
 .count-badge.is-good { color: hsl(var(--primary)); background: hsl(var(--primary) / .08); border-color: hsl(var(--primary) / .22); }

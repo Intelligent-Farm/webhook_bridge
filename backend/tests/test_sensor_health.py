@@ -18,12 +18,13 @@ from core.sensor_health import (
 )
 from core.trend_service import query_bucketed_trend, query_live_trend
 from routes.ai import get_latest_sensor_data
-from routes.api import api_bp
+from routes.api import api_bp, _reset_ingest_state
 from routes.middleware import register_middleware
 
 
 class SensorHealthAndApiTests(unittest.TestCase):
     def setUp(self):
+        _reset_ingest_state()
         self.app = Flask(__name__)
         self.app.config.update(TESTING=True, SECRET_KEY='test-only')
         self.app.register_blueprint(api_bp, url_prefix='/api')
@@ -208,6 +209,62 @@ class SensorHealthAndApiTests(unittest.TestCase):
         )
         self.assertIn('AVG(CASE WHEN (health_mask IS NULL OR (health_mask & 2) <> 0) AND temp >= -40.0 AND temp <= 125.0 THEN temp END)', conn_bucket.cur.sql)
         self.assertIn('light >= 0.0 AND light <= 65535.0', conn_bucket.cur.sql)
+
+    def test_backfill_reading_inserts_and_broadcasts_but_skips_alerts_and_automation(self):
+        self.login()
+        now_ts = 1798300000
+        old_ts = now_ts - 180  # 3 minutes old historical backfill record
+        payload = {
+            'temp': 36.0,
+            'air_humi': 50.0,
+            'soil_humi': 15.0,
+            'light': 100.0,
+            'ph': 6.8,
+            'co2': 420,
+            'time': old_ts,
+            'health': SENSOR_HEALTH_ALL,
+        }
+        with patch('routes.api._now_unix', return_value=float(now_ts)), \
+             patch('routes.api.get_db') as db, \
+             patch('routes.api.process_reading', return_value=[{'id': 1}]) as proc_alert, \
+             patch('routes.api.broadcast_sse') as sse, \
+             patch('routes.api.broadcast_alerts') as bcast_alerts, \
+             patch('routes.api.process_automation_for_reading') as proc_auto:
+            resp = self.client.post('/api/sensor_data', json=payload)
+            self.assertEqual(resp.status_code, 200)
+            self.assertTrue(resp.json['is_backfill'])
+            proc_alert.assert_not_called()
+            bcast_alerts.assert_not_called()
+            proc_auto.assert_not_called()
+
+            pushed = json.loads(sse.call_args.args[0])
+            self.assertTrue(pushed['is_backfill'])
+            self.assertIn('received_at', pushed)
+
+            # /api/latest should report backfill_active=True within 15s of backfill ingest
+            row = (datetime.fromtimestamp(old_ts), 36.0, 50.0, 15.0, 100.0, 6.8, 420, SENSOR_HEALTH_ALL)
+            db.return_value.cursor.return_value.fetchone.return_value = row
+            latest_resp = self.client.get('/api/latest')
+            self.assertEqual(latest_resp.status_code, 200)
+            self.assertTrue(latest_resp.json['backfill_active'])
+            self.assertEqual(latest_resp.json['backfill_data_time'], datetime.fromtimestamp(old_ts).isoformat())
+
+        # Live reading within 15s should NOT be treated as backfill and MUST trigger alerts & automation
+        live_payload = {**payload, 'time': now_ts - 2}
+        with patch('routes.api._now_unix', return_value=float(now_ts)), \
+             patch('routes.api.get_db'), \
+             patch('routes.api.process_reading', return_value=[{'id': 2}]) as proc_alert, \
+             patch('routes.api.broadcast_sse') as sse, \
+             patch('routes.api.broadcast_alerts') as bcast_alerts, \
+             patch('routes.api.process_automation_for_reading') as proc_auto:
+            resp = self.client.post('/api/sensor_data', json=live_payload)
+            self.assertEqual(resp.status_code, 200)
+            self.assertFalse(resp.json['is_backfill'])
+            proc_alert.assert_called_once()
+            bcast_alerts.assert_called_once_with([{'id': 2}])
+            proc_auto.assert_called_once()
+            pushed = json.loads(sse.call_args.args[0])
+            self.assertFalse(pushed['is_backfill'])
 
 
 if __name__ == '__main__':

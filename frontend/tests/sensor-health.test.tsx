@@ -16,6 +16,11 @@ const mockLatest = vi.hoisted(() => ({
     co2: number;
     health_mask?: number | null;
   },
+  lastBackfill: null as null | {
+    receivedAt: number;
+    dataTime: string | number | null;
+    count: number;
+  },
 }));
 
 vi.mock('../src/hooks/useAuth', () => ({
@@ -43,6 +48,7 @@ vi.mock('../src/hooks/useDeviceControl', () => ({
 vi.mock('../src/hooks/useDashboardData', () => ({
   useDashboardData: () => ({
     latest: mockLatest.value,
+    lastBackfill: mockLatest.lastBackfill,
     stats: {},
     ranges: {
       temp: { name: '空气温度', unit: '℃', bands: [{ max: 10, state: 'warning', text: '偏低' }, { max: 32, state: 'good', text: '适宜' }, { max: null, state: 'alert', text: '过高' }] },
@@ -63,6 +69,7 @@ vi.mock('../src/components/dashboard/DeviceControlPanel', () => ({
 describe('Node heartbeat & per-sensor hardware health presentation', () => {
   beforeEach(() => {
     mockLatest.value = null;
+    mockLatest.lastBackfill = null;
   });
 
   afterEach(() => {
@@ -135,5 +142,64 @@ describe('Node heartbeat & per-sensor hardware health presentation', () => {
     expect(screen.getByText(/节点离线 · 已失联/)).toBeTruthy();
     expect(screen.getByText('采集节点离线')).toBeTruthy();
     expect(screen.getByText(/采集节点超过 15 秒未上报新数据/)).toBeTruthy();
+  });
+
+  it('distinguishes active gateway historical backfill from full offline disconnect', () => {
+    const oldIso = new Date(Date.now() - 240000).toISOString();
+    mockLatest.value = {
+      time: oldIso,
+      temp: 18.0,
+      air_humi: 51.2,
+      soil_humi: 45.0,
+      light: 300,
+      ph: 6.8,
+      co2: 364,
+      health_mask: 0x1f,
+    };
+    mockLatest.lastBackfill = {
+      receivedAt: Date.now() - 1500,
+      dataTime: oldIso,
+      count: 6,
+    };
+
+    render(
+      <ThemeProvider>
+        <Dashboard />
+      </ThemeProvider>,
+    );
+    expect(screen.getByText('历史补传中 · 节点未上报')).toBeTruthy();
+    expect(screen.getByText('网关补传中（节点离线）')).toBeTruthy();
+    expect(screen.getByText('历史缓存补传中')).toBeTruthy();
+    expect(screen.getByText(/网关在线，正在回补断网期间的 Flash 历史缓存/)).toBeTruthy();
+    expect(screen.queryByText(/采集节点超过 15 秒未上报新数据/)).toBeNull();
+  });
+
+  it('shows online status alongside background backfill badge when live and backfill overlap', () => {
+    const nowIso = new Date(Date.now() - 2000).toISOString();
+    const oldIso = new Date(Date.now() - 180000).toISOString();
+    mockLatest.value = {
+      time: nowIso,
+      temp: 22.0,
+      air_humi: 55.0,
+      soil_humi: 48.0,
+      light: 600,
+      ph: 6.8,
+      co2: 410,
+      health_mask: 0x1f,
+    };
+    mockLatest.lastBackfill = {
+      receivedAt: Date.now() - 1500,
+      dataTime: oldIso,
+      count: 3,
+    };
+
+    render(
+      <ThemeProvider>
+        <Dashboard />
+      </ThemeProvider>,
+    );
+    expect(screen.getByText(/节点在线/)).toBeTruthy();
+    expect(screen.getByText('历史缓存补传中')).toBeTruthy();
+    expect(screen.getByText(/同时网关正在后台回补断网期间的 Flash 历史缓存/)).toBeTruthy();
   });
 });

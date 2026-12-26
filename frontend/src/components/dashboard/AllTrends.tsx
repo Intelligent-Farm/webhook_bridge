@@ -35,7 +35,7 @@ export function AllTrends({ live, initialExpanded = null, initialRange = null }:
         if (result.status === 'rejected') { failures.push(errorMessage(result.reason)); return; }
         let rows = toTrendRows(result.value);
         const latest = liveRef.current;
-        if (unit === 'live' && latest?.time && (!rows.length || timestamp(latest.time) > timestamp(rows[rows.length - 1]!.time))) {
+        if (unit === 'live' && latest?.time && !latest.is_backfill && (!rows.length || timestamp(latest.time) > timestamp(rows[rows.length - 1]!.time))) {
           rows = [...rows, { ...latest, time: typeof latest.time === 'number' ? new Date(latest.time * 1000).toISOString() : latest.time }].slice(-60);
         }
         pairs[index]!.forEach(key => { next[key] = rows; });
@@ -45,7 +45,7 @@ export function AllTrends({ live, initialExpanded = null, initialRange = null }:
     return () => controller.abort();
   }, [unit, revision, initialRange]);
   useEffect(() => {
-    if (unit !== 'live' || !live?.time || loading) return;
+    if (unit !== 'live' || !live?.time || live.is_backfill || loading) return;
     const time = typeof live.time === 'number' ? new Date(live.time * 1000).toISOString() : live.time;
     setSeries(previous => Object.fromEntries(SENSOR_KEYS.map(key => {
       const rows = previous[key] ?? [];

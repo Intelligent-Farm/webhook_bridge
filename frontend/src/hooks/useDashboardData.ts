@@ -4,7 +4,7 @@ import { sensorApi } from '../api/sensor';
 import { errorMessage } from '../lib/errors';
 import { timestamp } from '../lib/sensors';
 import { useSensorStream } from './useSensorStream';
-import type { SensorData, SensorStats, RangesMap } from '../types';
+import type { BackfillState, SensorData, SensorStats, RangesMap } from '../types';
 import type { AlertStreamEvent } from '../types/alerts';
 import type { AutomationUpdateEvent, DeviceAckEvent, DeviceCommandEvent } from '../api/devices';
 
@@ -17,6 +17,7 @@ export function useDashboardData(
   onAutomationUpdate?: (event: AutomationUpdateEvent) => void,
 ) {
   const [latest, setLatest] = useState<SensorData | null>(null);
+  const [lastBackfill, setLastBackfill] = useState<BackfillState | null>(null);
   const [stats, setStats] = useState<SensorStats>({});
   const [ranges, setRanges] = useState<Partial<RangesMap>>({});
   const [loading, setLoading] = useState(true);
@@ -26,7 +27,18 @@ export function useDashboardData(
     setLatest(previous => previous && timestamp(previous.time) > timestamp(data.time) ? previous : data);
   }, []);
   const stream = useSensorStream({
-    onMessage: data => { accept(data); onReading(data); },
+    onMessage: data => {
+      accept(data);
+      if (data.is_backfill) {
+        const nowMs = Date.now();
+        setLastBackfill(previous => ({
+          receivedAt: nowMs,
+          dataTime: data.time ?? null,
+          count: previous && nowMs - previous.receivedAt <= 30000 ? previous.count + 1 : 1,
+        }));
+      }
+      onReading(data);
+    },
     onAlerts,
     onDeviceAck,
     onDeviceCommand,
@@ -43,7 +55,22 @@ export function useDashboardData(
     ]);
     if (request.signal.aborted) return;
     const [reading, statistics, thresholds] = results;
-    if (reading.status === 'fulfilled') accept(reading.value);
+    if (reading.status === 'fulfilled') {
+      accept(reading.value);
+      if (reading.value.backfill_active) {
+        const receivedMs = reading.value.received_at ? timestamp(reading.value.received_at) : Date.now();
+        const safeReceivedMs = Number.isFinite(receivedMs) ? receivedMs : Date.now();
+        setLastBackfill(previous => (
+          previous && previous.receivedAt >= safeReceivedMs
+            ? previous
+            : {
+                receivedAt: safeReceivedMs,
+                dataTime: reading.value.backfill_data_time ?? reading.value.time ?? null,
+                count: previous?.count ?? 0,
+              }
+        ));
+      }
+    }
     if (statistics.status === 'fulfilled') setStats(statistics.value);
     if (thresholds.status === 'fulfilled') setRanges(thresholds.value.data);
     const names = ['最新读数', '24 小时统计', '阈值配置'];
@@ -60,5 +87,5 @@ export function useDashboardData(
     const timer = setInterval(() => void refresh(), 30000);
     return () => { clearInterval(timer); controller.current?.abort(); };
   }, [refresh]);
-  return { latest, stats, ranges, loading, errors, refresh, ...stream };
+  return { latest, lastBackfill, stats, ranges, loading, errors, refresh, ...stream };
 }

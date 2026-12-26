@@ -1,6 +1,7 @@
 """Migration contracts. No real database or external AI calls."""
 import queue
 import sys
+import time
 import unittest
 from pathlib import Path
 from datetime import datetime
@@ -227,10 +228,10 @@ class FrontendContracts(unittest.TestCase):
         self.assertEqual(sse_clients, [])
 
     def test_ingestion_commits_alert_state_before_broadcasting(self):
-        reading = dict(time=1780000000, temp=30)
+        reading = dict(time=int(time.time()), temp=30)
         order = []
         with patch('routes.api.get_db') as db, patch('routes.api.process_reading') as process, patch('routes.api.broadcast_sse') as sensor, patch('routes.api.broadcast_alerts') as alerts:
-            process.side_effect = lambda *_: order.append('evaluate') or []
+            process.side_effect = lambda *_: order.append('evaluate') or [{'id': 1}]
             db.return_value.commit.side_effect = lambda: order.append('commit')
             sensor.side_effect = lambda *_: order.append('sensor')
             alerts.side_effect = lambda *_: order.append('alerts')
@@ -240,7 +241,7 @@ class FrontendContracts(unittest.TestCase):
 
     def test_ingestion_does_not_commit_or_broadcast_on_alert_storage_failure(self):
         with patch('routes.api.get_db') as db, patch('routes.api.process_reading', side_effect=RuntimeError('test failure')), patch('routes.api.broadcast_sse') as sensor, patch('routes.api.broadcast_alerts') as alerts, patch('routes.api.log_error'):
-            result = self.client.post('/api/sensor_data', json=dict(time=1780000000, temp=30))
+            result = self.client.post('/api/sensor_data', json=dict(time=int(time.time()), temp=30))
             self.assertEqual(result.status_code, 500)
             db.return_value.commit.assert_not_called()
             sensor.assert_not_called()

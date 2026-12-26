@@ -32,7 +32,7 @@ export function TrendPanel({ fields, onFields, live }: { fields: SensorKey[]; on
         if (controller.signal.aborted) return;
         let next = toTrendRows(data);
         const current = liveRef.current;
-        if (unit === 'live' && current?.time && (!next.length || timestamp(current.time) > timestamp(next[next.length - 1]!.time))) {
+        if (unit === 'live' && current?.time && !current.is_backfill && (!next.length || timestamp(current.time) > timestamp(next[next.length - 1]!.time))) {
           next = [...next, { ...current, time: typeof current.time === 'number' ? new Date(current.time * 1000).toISOString() : current.time }].slice(-60);
         }
         setRows(next);
@@ -41,7 +41,7 @@ export function TrendPanel({ fields, onFields, live }: { fields: SensorKey[]; on
     return () => controller.abort();
   }, [unit, fieldKey, range, revision]);
   useEffect(() => {
-    if (unit !== 'live' || !live?.time || loading) return;
+    if (unit !== 'live' || !live?.time || live.is_backfill || loading) return;
     const time = typeof live.time === 'number' ? new Date(live.time * 1000).toISOString() : live.time;
     setRows(previous => {
       if (previous.length && timestamp(time) <= timestamp(previous[previous.length - 1]!.time)) return previous;
