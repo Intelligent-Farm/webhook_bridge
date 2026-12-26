@@ -14,6 +14,7 @@ from datetime import datetime
 import json
 from flask import Blueprint, jsonify, request, session
 
+from core.automation_store import fetch_automation_mode
 from core.db import get_db
 from core.device_control import (
     DEVICE_NAMES,
@@ -152,10 +153,16 @@ def handle_control_ack():
         log_warning(f"Invalid control ACK payload: {raw_body[:200]}")
         return jsonify({'code': 400, 'message': '无效的设备控制 ACK 载荷'}), 400
 
-    record = record_device_ack(ack['device'], ack['state'], ack['ok'])
+    ack_at = datetime.now()
+    record = record_device_ack(
+        ack['device'],
+        ack['state'],
+        ack['ok'],
+        received_at=ack_at.isoformat(timespec='seconds'),
+    )
     try:
         conn = get_db()
-        save_device_ack(conn, record['device'], record['state'], record['ok'], record['received_at'])
+        save_device_ack(conn, record['device'], record['state'], record['ok'], ack_at)
         conn.commit()
     except Exception as exc:
         log_warning(f"Failed to persist device ACK: {exc}")
@@ -180,6 +187,17 @@ def control_device():
             'message': '指令格式无效；device 仅支持 fan/pump/light/valve/relay，state 仅支持数字 0 或 1',
         }), 400
     try:
+        conn = get_db()
+        if fetch_automation_mode(conn) == 'auto':
+            return jsonify({
+                'code': 409,
+                'message': '当前为自动联动模式，请先切换为手动模式后再人工控制设备',
+            }), 409
+    except Exception as exc:
+        log_warning(f"Failed to verify automation mode before manual control: {exc}")
+
+    cmd_at = datetime.now()
+    try:
         publish_device_command(command['device'], command['state'])
     except Exception as exc:
         log_error(f"Failed to publish device command: {exc}")
@@ -188,7 +206,14 @@ def control_device():
     actor = session.get('username')
     try:
         conn = get_db()
-        save_device_command(conn, command['device'], command['state'], actor=actor, source='manual')
+        save_device_command(
+            conn,
+            command['device'],
+            command['state'],
+            actor=actor,
+            source='manual',
+            commanded_at=cmd_at,
+        )
         conn.commit()
     except Exception as exc:
         log_warning(f"Failed to persist device command: {exc}")
@@ -200,7 +225,7 @@ def control_device():
         'source_label': SOURCE_LABELS['manual'],
         'actor': actor,
         'reason': None,
-        'created_at': datetime.now().isoformat(timespec='seconds'),
+        'created_at': cmd_at.isoformat(timespec='seconds'),
     })
     log_info(f"Device command published: device={command['device']}, state={command['state']}, source=manual")
     return jsonify({'code': 0, 'message': '指令已发布', 'data': command}), 200

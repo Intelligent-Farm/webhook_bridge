@@ -22,7 +22,10 @@ from core.sse import broadcast_device_command
 _automation_lock = threading.Lock()
 
 
-def _serialize_rule(row) -> dict:
+def _serialize_rule(row, *, preserve_datetime: bool = False) -> dict:
+    last_triggered = row[10]
+    if last_triggered and not preserve_datetime:
+        last_triggered = last_triggered.isoformat(timespec='seconds')
     return {
         'id': int(row[0]),
         'rule_key': row[1],
@@ -34,21 +37,37 @@ def _serialize_rule(row) -> dict:
         'release_threshold': float(row[7]),
         'enabled': bool(row[8]),
         'cooldown_seconds': int(row[9]),
-        'last_triggered_at': row[10].isoformat(timespec='seconds') if row[10] else None,
+        'last_triggered_at': last_triggered,
         'last_action_state': int(row[11]) if row[11] is not None else None,
         'updated_at': row[12].isoformat(timespec='seconds') if row[12] else None,
         'updated_by': row[13],
     }
 
 
-def fetch_automation_config(conn) -> dict:
+def fetch_automation_mode(conn) -> str:
+    """Return the current global control mode ('manual' or 'auto')."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT mode FROM automation_config WHERE id = 1")
+        row = cur.fetchone()
+    if row and row[0] in AUTOMATION_MODES:
+        return row[0]
+    return 'manual'
+
+
+def fetch_automation_config(
+    conn,
+    *,
+    for_update: bool = False,
+    preserve_datetime: bool = False,
+) -> dict:
     """Return global mode and all configured threshold automation rules."""
+    lock_clause = " FOR UPDATE" if for_update else ""
     with conn.cursor() as cur:
         cur.execute(
-            """
+            f"""
             SELECT mode, updated_at, updated_by
             FROM automation_config
-            WHERE id = 1
+            WHERE id = 1{lock_clause}
             """
         )
         cfg_row = cur.fetchone()
@@ -73,7 +92,7 @@ def fetch_automation_config(conn) -> dict:
         'mode': mode,
         'updated_at': updated_at,
         'updated_by': updated_by,
-        'rules': [_serialize_rule(row) for row in rule_rows],
+        'rules': [_serialize_rule(row, preserve_datetime=preserve_datetime) for row in rule_rows],
     }
 
 
@@ -123,6 +142,14 @@ def save_automation_rules(conn, rules: list[dict], actor: str | None = None) -> 
                     release_threshold = %s,
                     enabled = %s,
                     cooldown_seconds = %s,
+                    last_triggered_at = CASE
+                        WHEN metric <> %s OR device <> %s OR direction <> %s THEN NULL
+                        ELSE last_triggered_at
+                    END,
+                    last_action_state = CASE
+                        WHEN metric <> %s OR device <> %s OR direction <> %s THEN NULL
+                        ELSE last_action_state
+                    END,
                     updated_at = NOW(),
                     updated_by = %s
                 WHERE id = %s
@@ -136,6 +163,12 @@ def save_automation_rules(conn, rules: list[dict], actor: str | None = None) -> 
                     item['release_threshold'],
                     item['enabled'],
                     item['cooldown_seconds'],
+                    item['metric'],
+                    item['device'],
+                    item['direction'],
+                    item['metric'],
+                    item['device'],
+                    item['direction'],
                     actor,
                     item['id'],
                 ),
@@ -221,6 +254,8 @@ def process_automation_for_reading(
     """
     Evaluate threshold rules in auto mode and dispatch MQTT control commands.
 
+    Uses both an in-process lock and PostgreSQL row locking (FOR UPDATE on
+    automation_config) to prevent concurrent workers from double-dispatching.
     Reuses publish_device_command(), device_control_state/logs persistence,
     and SSE broadcast so hardware ACK closed-loop works identically to manual control.
     """
@@ -228,66 +263,87 @@ def process_automation_for_reading(
     dispatched: list[dict] = []
 
     with _automation_lock:
-        config = fetch_automation_config(conn)
-        if config['mode'] != 'auto':
-            return []
+        try:
+            config = fetch_automation_config(conn, for_update=True, preserve_datetime=True)
+            if config['mode'] != 'auto':
+                conn.rollback()
+                return []
 
-        device_states = fetch_device_states(conn)
-        actions = evaluate_automation(
-            mode=config['mode'],
-            rules=config['rules'],
-            reading=reading,
-            device_states=device_states,
-            now=eval_time,
-        )
+            device_states = fetch_device_states(conn)
+            actions = evaluate_automation(
+                mode=config['mode'],
+                rules=config['rules'],
+                reading=reading,
+                device_states=device_states,
+                now=eval_time,
+            )
 
-        for action in actions:
-            device = action['device']
-            state = action['state']
-            rule_name = action['rule_name']
-            reason = action['reason']
-            try:
-                publish_device_command(device, state)
-            except Exception as exc:
-                log_error(
-                    f"Automation failed to publish MQTT command for {device}={state}: {exc}"
+            if not actions:
+                conn.rollback()
+                return []
+
+            for action in actions:
+                device = action['device']
+                state = action['state']
+                rule_name = action['rule_name']
+                reason = action['reason']
+                cmd_at = now or datetime.now()
+                try:
+                    publish_device_command(device, state)
+                except Exception as exc:
+                    log_error(
+                        f"Automation failed to publish MQTT command for {device}={state}: {exc}"
+                    )
+                    continue
+
+                try:
+                    save_device_command(
+                        conn,
+                        device,
+                        state,
+                        actor=rule_name,
+                        source='auto',
+                        reason=reason,
+                        commanded_at=cmd_at,
+                    )
+                    mark_rules_triggered(conn, action['rule_ids'], state, cmd_at)
+                    conn.commit()
+                except Exception as exc:
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
+                    log_warning(
+                        f"Automation dispatched {device}={state} but failed to persist audit log: {exc}"
+                    )
+
+                event = {
+                    'device': device,
+                    'state': state,
+                    'source': 'auto',
+                    'source_label': SOURCE_LABELS['auto'],
+                    'actor': rule_name,
+                    'reason': reason,
+                    'created_at': cmd_at.isoformat(timespec='seconds'),
+                }
+                broadcast_device_command(event)
+                dispatched.append(event)
+                log_info(
+                    f"Automation command dispatched: device={device}, state={state}, "
+                    f"rule={rule_name}, reason={reason}"
                 )
-                continue
 
-            try:
-                save_device_command(
-                    conn,
-                    device,
-                    state,
-                    actor=rule_name,
-                    source='auto',
-                    reason=reason,
-                )
-                mark_rules_triggered(conn, action['rule_ids'], state, eval_time)
-                conn.commit()
-            except Exception as exc:
+            # Release FOR UPDATE lock cleanly if no action committed (e.g. MQTT failures)
+            if not dispatched:
                 try:
                     conn.rollback()
                 except Exception:
                     pass
-                log_warning(
-                    f"Automation dispatched {device}={state} but failed to persist audit log: {exc}"
-                )
-
-            event = {
-                'device': device,
-                'state': state,
-                'source': 'auto',
-                'source_label': SOURCE_LABELS['auto'],
-                'actor': rule_name,
-                'reason': reason,
-                'created_at': eval_time.isoformat(timespec='seconds'),
-            }
-            broadcast_device_command(event)
-            dispatched.append(event)
-            log_info(
-                f"Automation command dispatched: device={device}, state={state}, "
-                f"rule={rule_name}, reason={reason}"
-            )
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            raise
 
     return dispatched

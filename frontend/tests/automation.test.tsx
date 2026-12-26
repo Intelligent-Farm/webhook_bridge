@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apiClient } from '../src/api/client';
 import type { AutomationConfig } from '../src/api/devices';
 import { DeviceControlPanel } from '../src/components/dashboard/DeviceControlPanel';
+import { useDeviceControl } from '../src/hooks/useDeviceControl';
 import { useSensorStream } from '../src/hooks/useSensorStream';
 
 const adapter = apiClient.defaults.adapter;
@@ -204,4 +205,151 @@ it('routes device_command and automation_update SSE events without polluting sen
   });
   expect(onAutomationUpdate).toHaveBeenCalledWith({ mode: 'auto' });
   expect(result.current.liveData).toBeNull();
+});
+
+it('allows clearing numeric thresholds, typing negative thresholds, and preserves unsaved edits across mode/delete actions', async () => {
+  let savedPayload: unknown;
+  apiClient.defaults.adapter = async config => {
+    if (config.url === '/api/automation' && config.method === 'get') {
+      return { data: { code: 0, data: SAMPLE_CONFIG }, status: 200, statusText: 'OK', headers: {}, config };
+    }
+    if (config.url === '/api/automation/mode' && config.method === 'put') {
+      return {
+        data: { code: 0, message: 'ok', data: { ...SAMPLE_CONFIG, mode: 'auto' } },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+      };
+    }
+    if (config.url === '/api/automation/rules/2' && config.method === 'delete') {
+      return {
+        data: { code: 0, message: 'ok', data: { ...SAMPLE_CONFIG, mode: 'auto', rules: [SAMPLE_CONFIG.rules[0]!] } },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+      };
+    }
+    if (config.url === '/api/automation/rules' && config.method === 'put') {
+      savedPayload = JSON.parse(config.data);
+      return {
+        data: { code: 0, message: 'ok', data: { ...SAMPLE_CONFIG, mode: 'auto', rules: (savedPayload as { rules: AutomationConfig['rules'] }).rules } },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+      };
+    }
+    return { data: { code: 0, data: {} }, status: 200, statusText: 'OK', headers: {}, config };
+  };
+
+  render(<DeviceControlPanel />);
+  await userEvent.click(screen.getByRole('button', { name: '联动规则' }));
+  const triggerInput = await screen.findByLabelText('低湿自动灌溉开启阈值') as HTMLInputElement;
+
+  // Clearing input must leave empty string instead of snapping to "0"
+  await userEvent.clear(triggerInput);
+  expect(triggerInput.value).toBe('');
+  expect(screen.getByText('请输入有效的开启与关闭阈值')).toBeTruthy();
+
+  // Negative threshold entry works cleanly
+  await userEvent.type(triggerInput, '-5');
+  expect(triggerInput.value).toBe('-5');
+
+  // Switching mode and deleting another rule must NOT wipe unsaved edit ("-5")
+  await userEvent.click(screen.getByRole('button', { name: '自动模式' }));
+  await userEvent.click(screen.getByRole('button', { name: '删除高温自动通风' }));
+  expect((screen.getByLabelText('低湿自动灌溉开启阈值') as HTMLInputElement).value).toBe('-5');
+
+  await userEvent.click(screen.getByRole('button', { name: '保存规则' }));
+  await waitFor(() => expect(savedPayload).toBeTruthy());
+  const savedRules = (savedPayload as { rules: Array<{ id: number; trigger_threshold: number }> }).rules;
+  expect(savedRules).toHaveLength(1);
+  expect(savedRules[0]?.trigger_threshold).toBe(-5);
+});
+
+it('displays multiple enabled rules bound to the same device card', async () => {
+  const multiRuleConfig: AutomationConfig = {
+    ...SAMPLE_CONFIG,
+    mode: 'auto',
+    rules: [
+      SAMPLE_CONFIG.rules[1]!,
+      {
+        ...SAMPLE_CONFIG.rules[1]!,
+        id: 3,
+        rule_key: 'co2_fan',
+        name: '高碳自动通风',
+        metric: 'co2',
+        device: 'fan',
+        direction: 'above',
+        trigger_threshold: 1000,
+        release_threshold: 700,
+      },
+    ],
+  };
+  apiClient.defaults.adapter = async config => {
+    if (config.url === '/api/automation/mode' && config.method === 'put') {
+      return { data: { code: 0, message: 'ok', data: multiRuleConfig }, status: 200, statusText: 'OK', headers: {}, config };
+    }
+    return { data: { code: 0, data: {} }, status: 200, statusText: 'OK', headers: {}, config };
+  };
+
+  render(<DeviceControlPanel />);
+  await userEvent.click(screen.getByRole('button', { name: '自动' }));
+  await waitFor(() => expect(screen.getByText(/空气温度 >32℃开/)).toBeTruthy());
+  expect(screen.getByText(/CO₂ 浓度 >1000ppm开/)).toBeTruthy();
+});
+
+it('syncs to auto mode if manual control returns 409 conflict on a stale tab', async () => {
+  let refreshedConfig = false;
+  apiClient.defaults.adapter = async config => {
+    if (config.url === '/api/devices/control' && config.method === 'post') {
+      const error = Object.assign(new Error('Request failed with status code 409'), {
+        isAxiosError: true,
+        response: {
+          status: 409,
+          data: { code: 409, message: '当前为自动联动模式，请先切换为手动模式后再人工控制设备' },
+        },
+        config,
+      });
+      throw error;
+    }
+    if (config.url === '/api/automation' && config.method === 'get') {
+      refreshedConfig = true;
+      return {
+        data: { code: 0, data: { ...SAMPLE_CONFIG, mode: 'auto' } },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+      };
+    }
+    return { data: { code: 0, data: {} }, status: 200, statusText: 'OK', headers: {}, config };
+  };
+
+  render(<DeviceControlPanel />);
+  await userEvent.click(screen.getByRole('switch', { name: '开启通风风机' }));
+  await waitFor(() => expect(refreshedConfig).toBe(true));
+  expect((screen.getByRole('switch', { name: '开启通风风机' }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('does not regress confirmed ACK to pending if device_command SSE arrives right after fast ACK', () => {
+  vi.useFakeTimers();
+  const { result } = renderHook(() => useDeviceControl({ autoLoad: false, ackTimeoutMs: 8000 }));
+
+  act(() => {
+    result.current.onDeviceAck({ device: 'fan', state: 1, ok: true });
+    result.current.onDeviceCommand({
+      device: 'fan',
+      state: 1,
+      source: 'auto',
+      reason: '温度 33℃ > 32℃，自动开启通风风机',
+    });
+  });
+
+  expect(result.current.ackStatus.fan).toBe('confirmed');
+  act(() => { vi.advanceTimersByTime(10000); });
+  expect(result.current.ackStatus.fan).toBe('confirmed');
+  vi.useRealTimers();
 });

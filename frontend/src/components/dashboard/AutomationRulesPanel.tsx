@@ -23,16 +23,59 @@ const DEVICE_OPTIONS: Array<{ value: DeviceName; label: string }> = [
   { value: 'relay', label: DEVICE_LABELS.relay },
 ];
 
-const DEFAULT_DRAFT: AutomationRuleDraft = {
+interface EditableRuleDraft {
+  name: string;
+  metric: SensorKey;
+  device: DeviceName;
+  direction: AutomationDirection;
+  trigger_threshold: string;
+  release_threshold: string;
+  enabled: boolean;
+  cooldown_seconds: string;
+}
+
+interface EditableRule extends EditableRuleDraft {
+  id: number;
+  rule_key?: string;
+  last_triggered_at: string | null;
+  last_action_state: AutomationRule['last_action_state'];
+  updated_at: string | null;
+  updated_by: string | null;
+}
+
+const DEFAULT_DRAFT: EditableRuleDraft = {
   name: '自定义联动规则',
   metric: 'air_humi',
   device: 'valve',
   direction: 'below',
-  trigger_threshold: 40,
-  release_threshold: 60,
+  trigger_threshold: '40',
+  release_threshold: '60',
   enabled: true,
-  cooldown_seconds: 15,
+  cooldown_seconds: '15',
 };
+
+function toEditableRule(rule: AutomationRule): EditableRule {
+  return {
+    ...rule,
+    trigger_threshold: String(rule.trigger_threshold),
+    release_threshold: String(rule.release_threshold),
+    cooldown_seconds: String(rule.cooldown_seconds),
+  };
+}
+
+function parseNumberText(raw: string): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return Number.NaN;
+  return Number(trimmed);
+}
+
+function parseCooldownText(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  if (!Number.isInteger(num) || num < 0 || num > 3600) return null;
+  return num;
+}
 
 function formatRuleTime(value: string | null) {
   if (!value) return '尚未触发';
@@ -48,12 +91,23 @@ function formatRuleTime(value: string | null) {
   });
 }
 
-function hysteresisHint(rule: Pick<AutomationRule, 'direction' | 'trigger_threshold' | 'release_threshold' | 'metric'>) {
+function validateRuleDraft(rule: EditableRuleDraft) {
   const unit = METRICS[rule.metric]?.unit ?? '';
-  const trig = rule.trigger_threshold;
-  const rel = rule.release_threshold;
+  const name = rule.name.trim();
+  if (!name) {
+    return { valid: false, text: '请输入规则名称' };
+  }
+  if (name.length > 64) {
+    return { valid: false, text: '规则名称不能超过 64 个字符' };
+  }
+  const trig = parseNumberText(rule.trigger_threshold);
+  const rel = parseNumberText(rule.release_threshold);
   if (!Number.isFinite(trig) || !Number.isFinite(rel)) {
     return { valid: false, text: '请输入有效的开启与关闭阈值' };
+  }
+  const cooldown = parseCooldownText(rule.cooldown_seconds);
+  if (cooldown === null) {
+    return { valid: false, text: '防抖冷却时间必须为 0~3600 之间的整数秒' };
   }
   if (rule.direction === 'below') {
     if (trig >= rel) {
@@ -80,12 +134,12 @@ interface AutomationRulesPanelProps {
 
 export function AutomationRulesPanel({ onSaved, onClose }: AutomationRulesPanelProps) {
   const [mode, setMode] = useState<AutomationMode>('manual');
-  const [rules, setRules] = useState<AutomationRule[] | null>(null);
+  const [rules, setRules] = useState<EditableRule[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [adding, setAdding] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
-  const [draft, setDraft] = useState<AutomationRuleDraft>(DEFAULT_DRAFT);
+  const [draft, setDraft] = useState<EditableRuleDraft>(DEFAULT_DRAFT);
   const [error, setError] = useState('');
   const controllerRef = useRef<AbortController | null>(null);
 
@@ -99,7 +153,7 @@ export function AutomationRulesPanel({ onSaved, onClose }: AutomationRulesPanelP
       const config = await automationApi.getConfig(controller.signal);
       if (!controller.signal.aborted) {
         setMode(config.mode);
-        setRules(config.rules);
+        setRules(config.rules.map(toEditableRule));
       }
     } catch (reason) {
       if (!controller.signal.aborted) {
@@ -117,7 +171,7 @@ export function AutomationRulesPanel({ onSaved, onClose }: AutomationRulesPanelP
     return () => controllerRef.current?.abort();
   }, [load]);
 
-  const updateRule = (id: number, patch: Partial<AutomationRule>) => {
+  const updateRule = (id: number, patch: Partial<EditableRule>) => {
     setRules(previous => (previous ?? []).map(item => (item.id === id ? { ...item, ...patch } : item)));
   };
 
@@ -128,7 +182,6 @@ export function AutomationRulesPanel({ onSaved, onClose }: AutomationRulesPanelP
     try {
       const updated = await automationApi.setMode(nextMode);
       setMode(updated.mode);
-      setRules(updated.rules);
       onSaved(updated);
       toast.success(nextMode === 'auto' ? '已切换为自动联动模式' : '已切换为手动控制模式');
     } catch (reason) {
@@ -140,19 +193,27 @@ export function AutomationRulesPanel({ onSaved, onClose }: AutomationRulesPanelP
 
   async function handleSaveRules() {
     if (!rules || !rules.length || saving) return;
+    const payload: AutomationRule[] = [];
     for (const rule of rules) {
-      const check = hysteresisHint(rule);
+      const check = validateRuleDraft(rule);
       if (!check.valid) {
-        setError(`规则「${rule.name || '未命名'}」：${check.text}`);
+        setError(`规则「${rule.name.trim() || `规则 #${rule.id}`}」：${check.text}`);
         return;
       }
+      payload.push({
+        ...rule,
+        name: rule.name.trim(),
+        trigger_threshold: parseNumberText(rule.trigger_threshold),
+        release_threshold: parseNumberText(rule.release_threshold),
+        cooldown_seconds: parseCooldownText(rule.cooldown_seconds) ?? 15,
+      });
     }
     setSaving(true);
     setError('');
     try {
-      const updated = await automationApi.saveRules(rules);
+      const updated = await automationApi.saveRules(payload);
       setMode(updated.mode);
-      setRules(updated.rules);
+      setRules(updated.rules.map(toEditableRule));
       onSaved(updated);
       toast.success('智能联动规则已保存');
       onClose();
@@ -164,16 +225,26 @@ export function AutomationRulesPanel({ onSaved, onClose }: AutomationRulesPanelP
   }
 
   async function handleCreateRule() {
-    const check = hysteresisHint(draft);
+    const check = validateRuleDraft(draft);
     if (!check.valid) {
       setError(`新增规则：${check.text}`);
       return;
     }
+    const createPayload: AutomationRuleDraft = {
+      name: draft.name.trim(),
+      metric: draft.metric,
+      device: draft.device,
+      direction: draft.direction,
+      trigger_threshold: parseNumberText(draft.trigger_threshold),
+      release_threshold: parseNumberText(draft.release_threshold),
+      enabled: draft.enabled,
+      cooldown_seconds: parseCooldownText(draft.cooldown_seconds) ?? 15,
+    };
     setAdding(true);
     setError('');
     try {
-      const response = await automationApi.createRule(draft);
-      setRules(response.config.rules);
+      const response = await automationApi.createRule(createPayload);
+      setRules(previous => [...(previous ?? []), toEditableRule(response.data)]);
       setMode(response.config.mode);
       onSaved(response.config);
       setDraft(DEFAULT_DRAFT);
@@ -186,16 +257,16 @@ export function AutomationRulesPanel({ onSaved, onClose }: AutomationRulesPanelP
     }
   }
 
-  async function handleDeleteRule(rule: AutomationRule) {
+  async function handleDeleteRule(rule: EditableRule) {
     if (saving) return;
     setSaving(true);
     setError('');
     try {
       const updated = await automationApi.deleteRule(rule.id);
-      setRules(updated.rules);
+      setRules(previous => (previous ?? []).filter(item => item.id !== rule.id));
       setMode(updated.mode);
       onSaved(updated);
-      toast.success(`已删除规则「${rule.name}」`);
+      toast.success(`已删除规则「${rule.name || `规则 #${rule.id}`}」`);
     } catch (reason) {
       setError(errorMessage(reason));
     } finally {
@@ -203,7 +274,7 @@ export function AutomationRulesPanel({ onSaved, onClose }: AutomationRulesPanelP
     }
   }
 
-  const draftHint = hysteresisHint(draft);
+  const draftHint = validateRuleDraft(draft);
 
   return (
     <div className="alert-dialog-body automation-dialog-body">
@@ -319,33 +390,31 @@ export function AutomationRulesPanel({ onSaved, onClose }: AutomationRulesPanelP
                 <label>
                   开启阈值（{METRICS[draft.metric].unit || '数值'}）
                   <input
-                    type="number"
-                    step="any"
-                    value={Number.isFinite(draft.trigger_threshold) ? draft.trigger_threshold : ''}
+                    type="text"
+                    inputMode="decimal"
+                    value={draft.trigger_threshold}
                     aria-label="新增规则开启阈值"
-                    onChange={e => setDraft(prev => ({ ...prev, trigger_threshold: Number(e.target.value) }))}
+                    onChange={e => setDraft(prev => ({ ...prev, trigger_threshold: e.target.value }))}
                   />
                 </label>
                 <label>
                   关闭阈值（{METRICS[draft.metric].unit || '数值'}）
                   <input
-                    type="number"
-                    step="any"
-                    value={Number.isFinite(draft.release_threshold) ? draft.release_threshold : ''}
+                    type="text"
+                    inputMode="decimal"
+                    value={draft.release_threshold}
                     aria-label="新增规则关闭阈值"
-                    onChange={e => setDraft(prev => ({ ...prev, release_threshold: Number(e.target.value) }))}
+                    onChange={e => setDraft(prev => ({ ...prev, release_threshold: e.target.value }))}
                   />
                 </label>
                 <label>
                   防抖冷却（秒）
                   <input
-                    type="number"
-                    min={0}
-                    max={3600}
-                    step={1}
+                    type="text"
+                    inputMode="numeric"
                     value={draft.cooldown_seconds}
                     aria-label="新增规则冷却秒数"
-                    onChange={e => setDraft(prev => ({ ...prev, cooldown_seconds: Math.max(0, Math.round(Number(e.target.value))) }))}
+                    onChange={e => setDraft(prev => ({ ...prev, cooldown_seconds: e.target.value }))}
                   />
                 </label>
               </div>
@@ -369,17 +438,18 @@ export function AutomationRulesPanel({ onSaved, onClose }: AutomationRulesPanelP
           ) : (
             <div className="automation-rules-grid">
               {rules.map(rule => {
-                const hint = hysteresisHint(rule);
+                const hint = validateRuleDraft(rule);
                 const unit = METRICS[rule.metric]?.unit || '数值';
+                const labelPrefix = rule.name || `规则 #${rule.id}`;
                 return (
                   <fieldset className="alert-rule automation-rule-card" key={rule.id} disabled={saving}>
-                    <legend>{rule.name || `规则 #${rule.id}`}</legend>
+                    <legend>{labelPrefix}</legend>
                     <div className="automation-card-top">
                       <label className="alert-checkbox">
                         <input
                           type="checkbox"
                           checked={rule.enabled}
-                          aria-label={`启用${rule.name}`}
+                          aria-label={`启用${labelPrefix}`}
                           onChange={e => updateRule(rule.id, { enabled: e.target.checked })}
                         />
                         启用规则
@@ -387,8 +457,8 @@ export function AutomationRulesPanel({ onSaved, onClose }: AutomationRulesPanelP
                       <button
                         type="button"
                         className="icon-button"
-                        title={`删除${rule.name}`}
-                        aria-label={`删除${rule.name}`}
+                        title={`删除${labelPrefix}`}
+                        aria-label={`删除${labelPrefix}`}
                         onClick={() => void handleDeleteRule(rule)}
                       >
                         <Trash2 size={14} />
@@ -403,14 +473,14 @@ export function AutomationRulesPanel({ onSaved, onClose }: AutomationRulesPanelP
                           required
                           maxLength={64}
                           value={rule.name}
-                          aria-label={`${rule.name}名称`}
+                          aria-label={`${labelPrefix}名称`}
                           onChange={e => updateRule(rule.id, { name: e.target.value })}
                         />
                       </label>
                       <label>
                         监测指标
                         <select
-                          aria-label={`${rule.name}监测指标`}
+                          aria-label={`${labelPrefix}监测指标`}
                           value={rule.metric}
                           onChange={e => updateRule(rule.id, { metric: e.target.value as SensorKey })}
                         >
@@ -422,7 +492,7 @@ export function AutomationRulesPanel({ onSaved, onClose }: AutomationRulesPanelP
                       <label>
                         联动设备
                         <select
-                          aria-label={`${rule.name}联动设备`}
+                          aria-label={`${labelPrefix}联动设备`}
                           value={rule.device}
                           onChange={e => updateRule(rule.id, { device: e.target.value as DeviceName })}
                         >
@@ -434,7 +504,7 @@ export function AutomationRulesPanel({ onSaved, onClose }: AutomationRulesPanelP
                       <label>
                         触发方向
                         <select
-                          aria-label={`${rule.name}触发方向`}
+                          aria-label={`${labelPrefix}触发方向`}
                           value={rule.direction}
                           onChange={e => updateRule(rule.id, { direction: e.target.value as AutomationDirection })}
                         >
@@ -448,36 +518,34 @@ export function AutomationRulesPanel({ onSaved, onClose }: AutomationRulesPanelP
                       <label>
                         开启阈值（{unit}）
                         <input
-                          type="number"
+                          type="text"
+                          inputMode="decimal"
                           required
-                          step="any"
-                          value={Number.isFinite(rule.trigger_threshold) ? rule.trigger_threshold : ''}
-                          aria-label={`${rule.name}开启阈值`}
-                          onChange={e => updateRule(rule.id, { trigger_threshold: Number(e.target.value) })}
+                          value={rule.trigger_threshold}
+                          aria-label={`${labelPrefix}开启阈值`}
+                          onChange={e => updateRule(rule.id, { trigger_threshold: e.target.value })}
                         />
                       </label>
                       <label>
                         关闭阈值（{unit}）
                         <input
-                          type="number"
+                          type="text"
+                          inputMode="decimal"
                           required
-                          step="any"
-                          value={Number.isFinite(rule.release_threshold) ? rule.release_threshold : ''}
-                          aria-label={`${rule.name}关闭阈值`}
-                          onChange={e => updateRule(rule.id, { release_threshold: Number(e.target.value) })}
+                          value={rule.release_threshold}
+                          aria-label={`${labelPrefix}关闭阈值`}
+                          onChange={e => updateRule(rule.id, { release_threshold: e.target.value })}
                         />
                       </label>
                       <label>
                         防抖冷却（秒）
                         <input
-                          type="number"
+                          type="text"
+                          inputMode="numeric"
                           required
-                          min={0}
-                          max={3600}
-                          step={1}
                           value={rule.cooldown_seconds}
-                          aria-label={`${rule.name}冷却秒数`}
-                          onChange={e => updateRule(rule.id, { cooldown_seconds: Math.max(0, Math.round(Number(e.target.value))) })}
+                          aria-label={`${labelPrefix}冷却秒数`}
+                          onChange={e => updateRule(rule.id, { cooldown_seconds: e.target.value })}
                         />
                       </label>
                     </div>

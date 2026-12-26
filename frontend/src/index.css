@@ -334,7 +334,7 @@ h3 { font-size: 15px; font-weight: 600; }
 .device-card.is-on { border-color: hsl(var(--primary) / .42); background: hsl(var(--primary) / .045); }
 .device-icon { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 9px; color: hsl(var(--muted-foreground)); background: hsl(var(--muted)); transition: color .18s ease, background .18s ease; }
 .device-card.is-on .device-icon { color: hsl(var(--primary)); background: hsl(var(--primary) / .11); }
-.device-copy { min-width: 0; margin-top: 16px; }
+.device-copy { min-width: 0; width: 100%; margin: 16px 0 12px; }
 .device-copy strong, .device-copy small, .device-copy span { display: block; }
 .device-copy strong { font-size: 12px; font-weight: 620; }
 .device-copy small { margin-top: 5px; color: hsl(var(--muted-foreground)); font-size: 9px; line-height: 1.45; }
@@ -680,7 +680,7 @@ select { cursor: pointer; }
 .mode-toggle button { padding: 5px 11px; border-radius: 7px; font-size: 11px; font-weight: 550; color: hsl(var(--muted-foreground)); background: transparent; transition: background .16s ease, color .16s ease, box-shadow .16s ease; }
 .mode-toggle button:hover:not(:disabled) { color: hsl(var(--foreground)); }
 .mode-toggle button.is-active { background: hsl(var(--card)); color: hsl(var(--primary)); box-shadow: 0 1px 4px hsl(var(--foreground) / .08); font-weight: 620; }
-.device-rule-chip { display: block; margin-top: 8px; padding: 3px 6px; border-radius: 5px; font-style: normal; font-size: 9px; line-height: 1.35; color: hsl(var(--primary)); background: hsl(var(--primary) / .08); border: 1px solid hsl(var(--primary) / .16); }
+.device-rule-chip { display: block; margin-top: 6px; padding: 3px 6px; border-radius: 5px; font-style: normal; font-size: 9px; line-height: 1.35; overflow-wrap: anywhere; color: hsl(var(--primary)); background: hsl(var(--primary) / .08); border: 1px solid hsl(var(--primary) / .16); }
 .device-card.is-auto-locked .device-switch { cursor: not-allowed; }
 .log-level { width: 54px; }
 .log-level.auto { color: hsl(var(--primary)); font-weight: 650; }

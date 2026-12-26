@@ -161,6 +161,73 @@ class AutomationEngineTests(unittest.TestCase):
         self.assertEqual(actions[0]['state'], 0)
         self.assertEqual(actions[0]['rule_ids'], [2, 4])
 
+    def test_multi_rule_on_cooldown_does_not_block_unrelated_ready_rule(self):
+        now = datetime(2026, 12, 26, 12, 0, 20)
+        temp_rule = _make_rule(
+            id=2, name='高温通风', metric='temp', device='fan',
+            direction='above', trigger_threshold=32.0, release_threshold=28.0,
+            cooldown_seconds=60, last_triggered_at=datetime(2026, 12, 26, 12, 0, 0),
+        )
+        co2_rule = _make_rule(
+            id=4, name='高碳通风', metric='co2', device='fan',
+            direction='above', trigger_threshold=1000.0, release_threshold=700.0,
+            cooldown_seconds=15, last_triggered_at=None,
+        )
+        off_state = {'fan': {'ack_state': 0, 'ack_ok': True, 'ack_at': datetime(2026, 12, 26, 12, 0, 1)}}
+
+        # Both temp and co2 exceed trigger; temp_rule is in cooldown but co2_rule is ready -> MUST turn ON
+        actions = evaluate_automation('auto', [temp_rule, co2_rule], {'temp': 35.0, 'co2': 1200}, off_state, now)
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0]['device'], 'fan')
+        self.assertEqual(actions[0]['state'], 1)
+        self.assertEqual(actions[0]['rule_ids'], [4])
+
+    def test_subsecond_cooldown_and_same_second_ack_failure_handling(self):
+        # Sub-second cooldown precision: 14.2s < 15s must remain suppressed
+        rule = _make_rule(
+            cooldown_seconds=15,
+            last_triggered_at=datetime(2026, 12, 26, 12, 0, 0, 900000),
+        )
+        on_state = {'pump': {'ack_state': 1, 'ack_ok': True, 'ack_at': datetime(2026, 12, 26, 12, 0, 1)}}
+        self.assertEqual(
+            evaluate_automation('auto', [rule], {'soil_humi': 60.0}, on_state, datetime(2026, 12, 26, 12, 0, 15, 100000)),
+            [],
+        )
+
+        # Same-second command followed by failed ACK -> effective state must be None (not 1)
+        failed_ack_row = {
+            'last_cmd_state': 1,
+            'last_cmd_at': datetime(2026, 12, 26, 12, 0, 5, 100000),
+            'ack_state': 1,
+            'ack_ok': False,
+            'ack_at': datetime(2026, 12, 26, 12, 0, 5, 450000),
+        }
+        self.assertIsNone(resolve_effective_device_state(failed_ack_row))
+        # After cooldown expires, engine retries ON rather than assuming pump succeeded
+        retry_rule = _make_rule(cooldown_seconds=15, last_triggered_at=datetime(2026, 12, 26, 12, 0, 5, 100000))
+        actions = evaluate_automation(
+            'auto', [retry_rule], {'soil_humi': 20.0}, {'pump': failed_ack_row},
+            datetime(2026, 12, 26, 12, 0, 21),
+        )
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0]['state'], 1)
+        # And when reading recovers, it does not spam a spurious OFF for a failed ON
+        self.assertEqual(
+            evaluate_automation(
+                'auto', [retry_rule], {'soil_humi': 60.0}, {'pump': failed_ack_row},
+                datetime(2026, 12, 26, 12, 0, 21),
+            ),
+            [],
+        )
+
+    def test_joined_multi_rule_actor_name_is_capped_at_64_chars(self):
+        now = datetime(2026, 12, 26, 12, 0, 0)
+        r1 = _make_rule(id=1, name='A' * 45, metric='temp', device='fan', direction='above', trigger_threshold=30.0, release_threshold=26.0)
+        r2 = _make_rule(id=2, name='B' * 45, metric='co2', device='fan', direction='above', trigger_threshold=900.0, release_threshold=600.0)
+        actions = evaluate_automation('auto', [r1, r2], {'temp': 35.0, 'co2': 1200.0}, {}, now)
+        self.assertEqual(len(actions), 1)
+        self.assertLessEqual(len(actions[0]['rule_name']), 64)
+
     def test_skips_missing_or_non_finite_metrics(self):
         rule = _make_rule()
         for bad in (None, True, float('nan'), float('inf'), '25'):
@@ -306,6 +373,26 @@ class AutomationStoreAndRouteTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json['data'], sample)
         self.assertEqual(fetch_logs.call_args.kwargs['source'], 'auto')
+
+    def test_manual_control_is_rejected_with_409_in_auto_mode(self):
+        self.login()
+        with patch('routes.devices.get_db'), \
+             patch('routes.devices.fetch_automation_mode', return_value='auto'), \
+             patch('routes.devices.publish_device_command') as publish:
+            resp = self.client.post('/api/devices/control', json={'device': 'fan', 'state': 1})
+        self.assertEqual(resp.status_code, 409)
+        self.assertEqual(resp.json['code'], 409)
+        self.assertIn('自动联动模式', resp.json['message'])
+        publish.assert_not_called()
+
+    def test_process_automation_uses_row_lock_and_releases_on_noop(self):
+        conn = MagicMock()
+        with patch('core.automation_store.fetch_automation_config', return_value={'mode': 'manual', 'rules': []}) as fetch_cfg:
+            result = process_automation_for_reading(conn, {'temp': 40.0})
+        self.assertEqual(result, [])
+        fetch_cfg.assert_called_once_with(conn, for_update=True, preserve_datetime=True)
+        conn.rollback.assert_called_once()
+        conn.commit.assert_not_called()
 
     def test_sensor_ingestion_runs_automation_and_isolates_automation_errors(self):
         with patch('routes.api.get_db') as db, \

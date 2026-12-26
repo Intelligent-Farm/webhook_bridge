@@ -118,14 +118,16 @@ export function DeviceControlPanel({
       const active = state === 1;
       const busy = model.pending === device.id;
       const Icon = device.icon;
-      const boundRule = enabledRules.find(rule => rule.device === device.id);
+      const boundRules = enabledRules.filter(rule => rule.device === device.id);
       return <article className={`device-card ${active ? 'is-on' : ''} ${isAuto ? 'is-auto-locked' : ''}`} key={device.id} aria-label={`${device.label}控制`}>
         <span className="device-icon"><Icon size={21} /></span>
         <div className="device-copy">
           <strong>{device.label}</strong>
           <small>{device.detail}</small>
           <span>{statusText(device.id, state)}</span>
-          {boundRule && <em className="device-rule-chip">{summarizeRule(boundRule)}</em>}
+          {boundRules.map(rule => (
+            <em className="device-rule-chip" key={rule.id}>{summarizeRule(rule)}</em>
+          ))}
         </div>
         <button
           type="button"

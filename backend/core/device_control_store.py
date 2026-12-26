@@ -9,6 +9,12 @@ SOURCE_LABELS = {
 VALID_LOG_SOURCES = frozenset(SOURCE_LABELS.keys())
 
 
+def _truncate_actor(actor: str | None, limit: int = 64) -> str | None:
+    if actor is None or len(actor) <= limit:
+        return actor
+    return f'{actor[:limit - 3]}...'
+
+
 def save_device_command(
     conn,
     device: str,
@@ -16,9 +22,12 @@ def save_device_command(
     actor: str | None = None,
     source: str = 'manual',
     reason: str | None = None,
+    commanded_at: datetime | None = None,
 ) -> None:
     """Upsert latest command metadata and append a command audit row."""
     safe_source = source if source in ('manual', 'auto') else 'manual'
+    safe_actor = _truncate_actor(actor)
+    cmd_ts = commanded_at or datetime.now()
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -26,7 +35,7 @@ def save_device_command(
                 device, last_cmd_state, last_cmd_at, last_cmd_actor,
                 last_cmd_source, last_cmd_reason, updated_at
             )
-            VALUES (%s, %s, NOW(), %s, %s, %s, NOW())
+            VALUES (%s, %s, %s, %s, %s, %s, NOW())
             ON CONFLICT (device) DO UPDATE SET
                 last_cmd_state  = EXCLUDED.last_cmd_state,
                 last_cmd_at     = EXCLUDED.last_cmd_at,
@@ -35,20 +44,31 @@ def save_device_command(
                 last_cmd_reason = EXCLUDED.last_cmd_reason,
                 updated_at      = EXCLUDED.updated_at
             """,
-            (device, int(state), actor, safe_source, reason),
+            (device, int(state), cmd_ts, safe_actor, safe_source, reason),
         )
         cur.execute(
             """
-            INSERT INTO device_control_logs (device, event_type, state, ok, actor, source, reason)
-            VALUES (%s, 'command', %s, NULL, %s, %s, %s)
+            INSERT INTO device_control_logs (created_at, device, event_type, state, ok, actor, source, reason)
+            VALUES (%s, %s, 'command', %s, NULL, %s, %s, %s)
             """,
-            (device, int(state), actor, safe_source, reason),
+            (cmd_ts, device, int(state), safe_actor, safe_source, reason),
         )
 
 
-def save_device_ack(conn, device: str, state: int, ok: bool, received_at: str | None = None) -> None:
+def save_device_ack(
+    conn,
+    device: str,
+    state: int,
+    ok: bool,
+    received_at: datetime | str | None = None,
+) -> None:
     """Upsert latest hardware ACK state and append an ACK audit row."""
-    ack_ts = datetime.fromisoformat(received_at) if received_at else datetime.now()
+    if isinstance(received_at, datetime):
+        ack_ts = received_at
+    elif isinstance(received_at, str) and received_at:
+        ack_ts = datetime.fromisoformat(received_at)
+    else:
+        ack_ts = datetime.now()
     with conn.cursor() as cur:
         cur.execute(
             """

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import axios from 'axios';
 import { toast } from 'sonner';
 import { automationApi, deviceApi } from '../api/devices';
 import type {
@@ -47,6 +48,7 @@ export function useDeviceControl({
   const [modeBusy, setModeBusy] = useState(false);
 
   const timersRef = useRef<Partial<Record<DeviceName, ReturnType<typeof setTimeout>>>>({});
+  const lastAckRef = useRef<Partial<Record<DeviceName, { time: number; state: DeviceState; ok: boolean }>>>({});
   const onLogRef = useRef(onLog);
   useEffect(() => {
     onLogRef.current = onLog;
@@ -131,6 +133,7 @@ export function useDeviceControl({
 
   const onDeviceAck = useCallback((ack: DeviceAckEvent, silent = false) => {
     clearTimer(ack.device);
+    lastAckRef.current[ack.device] = { time: Date.now(), state: ack.state, ok: ack.ok };
     const label = DEVICE_LABELS[ack.device];
     if (ack.ok) {
       setStates(previous => ({ ...previous, [ack.device]: ack.state }));
@@ -154,9 +157,16 @@ export function useDeviceControl({
 
   const onDeviceCommand = useCallback((event: DeviceCommandEvent) => {
     const label = DEVICE_LABELS[event.device];
-    setStates(previous => ({ ...previous, [event.device]: event.state }));
-    setAckStatus(previous => ({ ...previous, [event.device]: 'pending' }));
-    armAckTimer(event.device, label);
+    const recentAck = lastAckRef.current[event.device];
+    const alreadyAcked = !!recentAck
+      && recentAck.state === event.state
+      && (Date.now() - recentAck.time) < 2000;
+
+    if (!alreadyAcked) {
+      setStates(previous => ({ ...previous, [event.device]: event.state }));
+      setAckStatus(previous => ({ ...previous, [event.device]: 'pending' }));
+      armAckTimer(event.device, label);
+    }
 
     if (event.source === 'auto') {
       const message = event.reason
@@ -198,20 +208,28 @@ export function useDeviceControl({
   const toggle = useCallback(async (device: DeviceName, label: string) => {
     if (pending || mode === 'auto') return;
     const next: DeviceState = states[device] === 1 ? 0 : 1;
+    const startedAt = Date.now();
     setPending(device);
     setNotice(`正在${next ? '开启' : '关闭'}${label}…`);
     try {
       await deviceApi.control(device, next);
-      setStates(previous => ({ ...previous, [device]: next }));
-      setAckStatus(previous => ({ ...previous, [device]: 'pending' }));
-      const message = `${label}${next ? '开启' : '关闭'}指令已发布`;
-      setNotice(message);
-      onLogRef.current?.(message, 'info');
-      toast.success(message);
+      const recentAck = lastAckRef.current[device];
+      const ackArrivedDuringRequest = !!recentAck && recentAck.time >= startedAt;
+      if (!ackArrivedDuringRequest) {
+        setStates(previous => ({ ...previous, [device]: next }));
+        setAckStatus(previous => ({ ...previous, [device]: 'pending' }));
+        const message = `${label}${next ? '开启' : '关闭'}指令已发布`;
+        setNotice(message);
+        onLogRef.current?.(message, 'info');
+        toast.success(message);
 
-      /* 一次性超时倒计时：仅在未收到对应硬件 ACK 时触发一次提醒，收到 ACK 立即销毁 */
-      armAckTimer(device, label);
+        /* 一次性超时倒计时：仅在未收到对应硬件 ACK 时触发一次提醒，收到 ACK 立即销毁 */
+        armAckTimer(device, label);
+      }
     } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 409) {
+        refreshAutomation();
+      }
       const message = `${label}指令发送失败：${errorMessage(error)}`;
       setNotice(message);
       onLogRef.current?.(message, 'error');
@@ -219,7 +237,7 @@ export function useDeviceControl({
     } finally {
       setPending(null);
     }
-  }, [armAckTimer, mode, pending, states]);
+  }, [armAckTimer, mode, pending, refreshAutomation, states]);
 
   return {
     states,

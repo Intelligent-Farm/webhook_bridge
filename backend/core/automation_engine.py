@@ -163,28 +163,62 @@ def evaluate_single_rule(rule: dict, reading: dict) -> tuple[int | None, str | N
     return None, None, False
 
 
+def _truncate_actor(text: str, limit: int = 64) -> str:
+    if len(text) <= limit:
+        return text
+    return f'{text[:limit - 3]}...'
+
+
+def _parse_dt(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    return None
+
+
+def _align_datetimes(a: datetime, b: datetime) -> tuple[datetime, datetime]:
+    if a.tzinfo is not None and b.tzinfo is None:
+        return a.replace(tzinfo=None), b
+    if a.tzinfo is None and b.tzinfo is not None:
+        return a, b.replace(tzinfo=None)
+    return a, b
+
+
 def resolve_effective_device_state(device_state_row: dict | None) -> int | None:
     """
     Resolve a device's current effective state (0, 1, or None if unknown).
 
     If a command was issued more recently than the last ACK, honor last_cmd_state
     so in-flight commands are not re-triggered before hardware ACK returns.
+    If the latest ACK explicitly failed (ack_ok is False) after the last command,
+    return None so the engine knows the hardware did not confirm the state.
     """
     if not device_state_row:
         return None
 
     last_cmd_state = device_state_row.get('last_cmd_state')
-    last_cmd_at = device_state_row.get('last_cmd_at')
+    last_cmd_at = _parse_dt(device_state_row.get('last_cmd_at'))
     ack_state = device_state_row.get('ack_state')
     ack_ok = device_state_row.get('ack_ok')
-    ack_at = device_state_row.get('ack_at')
+    ack_at = _parse_dt(device_state_row.get('ack_at'))
 
     if last_cmd_state is not None:
-        if ack_at is None or (last_cmd_at is not None and last_cmd_at > ack_at):
+        if ack_at is None:
             return int(last_cmd_state)
+        if last_cmd_at is not None:
+            cmd_dt, ack_dt = _align_datetimes(last_cmd_at, ack_at)
+            if cmd_dt > ack_dt:
+                return int(last_cmd_state)
 
     if ack_ok is True and ack_state is not None:
         return int(ack_state)
+
+    if ack_ok is False and ack_at is not None:
+        return None
 
     if last_cmd_state is not None:
         return int(last_cmd_state)
@@ -196,20 +230,11 @@ def _is_in_cooldown(rule: dict, now: datetime) -> bool:
     cooldown = int(rule.get('cooldown_seconds') or 0)
     if cooldown <= 0:
         return False
-    last_triggered = rule.get('last_triggered_at')
+    last_triggered = _parse_dt(rule.get('last_triggered_at'))
     if last_triggered is None:
         return False
-    if isinstance(last_triggered, str):
-        try:
-            last_triggered = datetime.fromisoformat(last_triggered)
-        except ValueError:
-            return False
-    # Align naive/aware datetimes defensively if needed
-    if last_triggered.tzinfo is not None and now.tzinfo is None:
-        last_triggered = last_triggered.replace(tzinfo=None)
-    elif last_triggered.tzinfo is None and now.tzinfo is not None:
-        now = now.replace(tzinfo=None)
-    elapsed = (now - last_triggered).total_seconds()
+    last_dt, now_dt = _align_datetimes(last_triggered, now)
+    elapsed = (now_dt - last_dt).total_seconds()
     return 0 <= elapsed < cooldown
 
 
@@ -262,10 +287,17 @@ def evaluate_automation(
 
         if on_matches:
             target_state = 1
-            driving = on_matches
+            # Filter to rules not currently in cooldown so an urgent non-cooldown rule
+            # is never blocked just because another matching rule is still cooling down.
+            driving = [(rule, reason) for rule, reason in on_matches if not _is_in_cooldown(rule, now)]
+            if not driving:
+                continue
         elif off_matches and deadband_count == 0:
             target_state = 0
             driving = off_matches
+            # Suppress OFF if any driving rule is still inside its cooldown window.
+            if any(_is_in_cooldown(rule, now) for rule, _ in driving):
+                continue
         else:
             continue
 
@@ -275,12 +307,8 @@ def evaluate_automation(
         if target_state == 0 and current_state is None:
             continue
 
-        # Suppress if any driving rule is still inside its cooldown window.
-        if any(_is_in_cooldown(rule, now) for rule, _ in driving):
-            continue
-
         rule_ids = [rule['id'] for rule, _ in driving if rule.get('id') is not None]
-        rule_names = ' / '.join(rule['name'] for rule, _ in driving)
+        rule_names = _truncate_actor(' / '.join(rule['name'] for rule, _ in driving))
         reasons = '；'.join(reason for _, reason in driving)
 
         actions.append({
