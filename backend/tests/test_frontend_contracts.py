@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from flask import Flask
 from routes.auth import auth_bp
 from routes.api import api_bp
+from routes.devices import devices_bp
 from routes.ai import ai_bp
 from routes.views import views_bp, FRONTEND_DIST
 from routes.middleware import register_middleware
@@ -24,6 +25,7 @@ class FrontendContracts(unittest.TestCase):
         self.app.config.update(TESTING=True, SECRET_KEY='test-only')
         self.app.register_blueprint(auth_bp, url_prefix='/auth')
         self.app.register_blueprint(api_bp, url_prefix='/api')
+        self.app.register_blueprint(devices_bp, url_prefix='/api')
         self.app.register_blueprint(ai_bp, url_prefix='/api/ai')
         self.app.register_blueprint(views_bp)
         register_middleware(self.app)
@@ -62,7 +64,7 @@ class FrontendContracts(unittest.TestCase):
     def test_devices_status_restores_persisted_acks_after_restart(self):
         self.login()
         persisted = {'fan': {'device': 'fan', 'state': 1, 'ok': True, 'received_at': '2026-12-26T00:10:00'}}
-        with patch('routes.api.get_db') as get_db, patch('routes.api.fetch_device_acks', return_value=persisted):
+        with patch('routes.devices.get_db') as get_db, patch('routes.devices.fetch_device_acks', return_value=persisted):
             resp = self.client.get('/api/devices/status')
             self.assertEqual(resp.status_code, 200)
             self.assertEqual(resp.json['data']['fan']['state'], 1)
@@ -77,7 +79,7 @@ class FrontendContracts(unittest.TestCase):
         self.assertEqual(bad_lim.status_code, 400)
 
         sample = [{'id': 1, 'created_at': '2026-12-26T00:10:00', 'device': 'fan', 'event_type': 'ack', 'state': 1, 'ok': True, 'actor': 'hardware'}]
-        with patch('routes.api.get_db'), patch('routes.api.fetch_device_control_logs', return_value=sample) as fetch_logs:
+        with patch('routes.devices.get_db'), patch('routes.devices.fetch_device_control_logs', return_value=sample) as fetch_logs:
             resp = self.client.get('/api/devices/history?device=fan&limit=10')
             self.assertEqual(resp.status_code, 200)
             self.assertEqual(resp.json['data'], sample)
@@ -86,9 +88,9 @@ class FrontendContracts(unittest.TestCase):
     def test_control_ack_persists_to_db_before_broadcasting(self):
         order = []
         anon_client = self.app.test_client()
-        with patch('routes.api.get_db') as db, \
-             patch('routes.api.save_device_ack', side_effect=lambda *_: order.append('save')), \
-             patch('routes.api.broadcast_device_ack', side_effect=lambda *_: order.append('broadcast')):
+        with patch('routes.devices.get_db') as db, \
+             patch('routes.devices.save_device_ack', side_effect=lambda *_: order.append('save')), \
+             patch('routes.devices.broadcast_device_ack', side_effect=lambda *_: order.append('broadcast')):
             db.return_value.commit.side_effect = lambda: order.append('commit')
             resp = anon_client.post('/api/control_ack', json={'ack': 1, 'device': 'fan', 'state': 1, 'ok': 1})
             self.assertEqual(resp.status_code, 200)
@@ -105,7 +107,8 @@ class FrontendContracts(unittest.TestCase):
             'topic': 'farm/control/ack',
             'payload': '{"ack":1,"device":"fan","state":1,"ok":1}',
         }
-        ack_resp = anon_client.post('/api/control_ack', json=emqx_envelope)
+        with patch('routes.devices.get_db'), patch('routes.devices.save_device_ack'):
+            ack_resp = anon_client.post('/api/control_ack', json=emqx_envelope)
         self.assertEqual(ack_resp.status_code, 200)
         self.assertEqual(ack_resp.json['data']['device'], 'fan')
         self.assertEqual(ack_resp.json['data']['state'], 1)
@@ -117,7 +120,8 @@ class FrontendContracts(unittest.TestCase):
         stream_resp.close()
         self.assertEqual(sse_clients, [])
 
-        status_resp = self.client.get('/api/devices/status')
+        with patch('routes.devices.get_db'), patch('routes.devices.fetch_device_acks', return_value={}):
+            status_resp = self.client.get('/api/devices/status')
         self.assertEqual(status_resp.status_code, 200)
         self.assertEqual(status_resp.json['data']['fan']['state'], 1)
         self.assertTrue(status_resp.json['data']['fan']['ok'])
@@ -140,7 +144,7 @@ class FrontendContracts(unittest.TestCase):
 
     def test_device_control_publishes_one_strict_hardware_command(self):
         self.login()
-        with patch('routes.api.publish_device_command') as publish:
+        with patch('routes.devices.publish_device_command') as publish, patch('routes.devices.get_db'), patch('routes.devices.save_device_command'):
             response = self.client.post('/api/devices/control', json={'device': 'fan', 'state': 1})
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json['data'], {'device': 'fan', 'state': 1})
@@ -155,7 +159,7 @@ class FrontendContracts(unittest.TestCase):
             {'device': 'fan', 'state': 1, 'extra': 0},
             {'device': 'fan'},
         ]
-        with patch('routes.api.publish_device_command') as publish:
+        with patch('routes.devices.publish_device_command') as publish:
             for payload in invalid_payloads:
                 with self.subTest(payload=payload):
                     response = self.client.post('/api/devices/control', json=payload)
@@ -170,7 +174,7 @@ class FrontendContracts(unittest.TestCase):
 
     def test_device_control_reports_mqtt_publish_failure(self):
         self.login()
-        with patch('routes.api.publish_device_command', side_effect=OSError('broker unavailable')):
+        with patch('routes.devices.publish_device_command', side_effect=OSError('broker unavailable')):
             response = self.client.post('/api/devices/control', json={'device': 'pump', 'state': 0})
             self.assertEqual(response.status_code, 503)
             self.assertEqual(response.json['code'], 503)

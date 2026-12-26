@@ -21,184 +21,33 @@ API 路由模块
 数据流向:
     EMQX Broker → /api/sensor_data → PostgreSQL → SSE → 前端 Dashboard
 """
-from flask import Blueprint, request, jsonify, Response, session
+from flask import Blueprint, request, jsonify, Response
 import json
 import traceback
 import queue
 import csv
 import io
 import psycopg2
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from core.logger import log_info, log_warning, log_error
 from core.db import get_db
-from core.sse import add_sse_client, remove_sse_client, broadcast_sse, broadcast_alerts, broadcast_device_ack, sse_clients
+from core.sse import add_sse_client, remove_sse_client, broadcast_sse, broadcast_alerts, sse_clients
 from core.alert_store import process_reading
 from core.alert_engine import finite_number
 from core.ranges import RANGES
-from core.device_control import DEVICE_NAMES, publish_device_command, record_device_ack, get_device_acks
-from core.device_control_store import (
-    save_device_command,
-    save_device_ack,
-    fetch_device_acks,
-    fetch_device_control_logs,
+from core.trend_service import (
+    normalize_timezone_bounds,
+    parse_iso_datetime,
+    parse_trend_fields,
+    query_bucketed_trend,
+    query_live_trend,
+    resolve_custom_interval,
+    resolve_preset_window,
 )
 
 # 创建 API 蓝图，注册到 Flask 应用
 api_bp = Blueprint('api', __name__)
-
-
-class DuplicateJsonKey(ValueError):
-    """Raised when a command repeats a JSON object key."""
-
-
-def _unique_json_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise DuplicateJsonKey(key)
-        result[key] = value
-    return result
-
-
-def _parse_device_command(raw_body):
-    try:
-        data = json.loads(raw_body, object_pairs_hook=_unique_json_object)
-    except (json.JSONDecodeError, DuplicateJsonKey, TypeError):
-        return None
-    if type(data) is not dict or set(data) != {'device', 'state'}:
-        return None
-    if data['device'] not in DEVICE_NAMES:
-        return None
-    if type(data['state']) is not int or data['state'] not in (0, 1):
-        return None
-    return data
-
-
-def _parse_device_ack_dict(data):
-    if type(data) is not dict or set(data) != {'ack', 'device', 'state', 'ok'}:
-        return None
-    if type(data['ack']) is not int or data['ack'] != 1:
-        return None
-    if data['device'] not in DEVICE_NAMES:
-        return None
-    if type(data['state']) is not int or data['state'] not in (0, 1):
-        return None
-    if type(data['ok']) is not int or data['ok'] not in (0, 1):
-        return None
-    return data
-
-
-def _extract_device_ack(raw_body):
-    try:
-        envelope = json.loads(raw_body, object_pairs_hook=_unique_json_object)
-    except (json.JSONDecodeError, DuplicateJsonKey, TypeError):
-        return None
-    if type(envelope) is not dict:
-        return None
-    if 'payload' in envelope:
-        payload = envelope['payload']
-        if isinstance(payload, str):
-            try:
-                payload = json.loads(payload, object_pairs_hook=_unique_json_object)
-            except (json.JSONDecodeError, DuplicateJsonKey, TypeError):
-                return None
-    else:
-        payload = envelope
-    return _parse_device_ack_dict(payload)
-
-
-@api_bp.route('/devices/status', methods=['GET'])
-def get_devices_status():
-    """Return the latest hardware execution ACKs per device (PostgreSQL + memory)."""
-    acks = {}
-    try:
-        conn = get_db()
-        acks.update(fetch_device_acks(conn))
-    except Exception as exc:
-        log_warning(f"Failed to load persisted device status, using memory cache: {exc}")
-    acks.update(get_device_acks())
-    return jsonify({'code': 0, 'data': acks}), 200
-
-
-@api_bp.route('/devices/history', methods=['GET'])
-def get_devices_history():
-    """Return persisted device control command & ACK audit logs."""
-    device = request.args.get('device')
-    if device is not None and device != '' and device not in DEVICE_NAMES:
-        return jsonify({'code': 400, 'message': '无效的设备名称'}), 400
-    raw_limit = request.args.get('limit', '50')
-    try:
-        limit = int(raw_limit)
-    except ValueError:
-        return jsonify({'code': 400, 'message': 'limit 必须为整数'}), 400
-    if limit < 1 or limit > 200:
-        return jsonify({'code': 400, 'message': 'limit 范围为 1~200'}), 400
-
-    try:
-        conn = get_db()
-        rows = fetch_device_control_logs(conn, device=device or None, limit=limit)
-        return jsonify({'code': 0, 'data': rows}), 200
-    except Exception as exc:
-        log_error(f"Error in /devices/history: {exc}")
-        return jsonify({'code': 500, 'message': '查询控制历史失败'}), 500
-
-
-@api_bp.route('/control_ack', methods=['POST'])
-def handle_control_ack():
-    """Receive hardware execution ACK forwarded by EMQX webhook (farm/control/ack)."""
-    raw_body = request.get_data(as_text=True)
-    if not raw_body:
-        log_warning("Received /control_ack request without body")
-        return jsonify({'code': 400, 'message': 'No JSON data'}), 400
-
-    ack = _extract_device_ack(raw_body)
-    if ack is None:
-        log_warning(f"Invalid control ACK payload: {raw_body[:200]}")
-        return jsonify({'code': 400, 'message': '无效的设备控制 ACK 载荷'}), 400
-
-    record = record_device_ack(ack['device'], ack['state'], ack['ok'])
-    try:
-        conn = get_db()
-        save_device_ack(conn, record['device'], record['state'], record['ok'], record['received_at'])
-        conn.commit()
-    except Exception as exc:
-        log_warning(f"Failed to persist device ACK: {exc}")
-
-    broadcast_device_ack(record)
-    log_info(
-        f"Device control ACK received: device={record['device']}, "
-        f"state={record['state']}, ok={record['ok']}"
-    )
-    return jsonify({'code': 0, 'message': 'success', 'data': record}), 200
-
-
-@api_bp.route('/devices/control', methods=['POST'])
-def control_device():
-    """Validate and publish exactly one hardware control command."""
-    if not request.is_json:
-        return jsonify({'code': 400, 'message': '请求体必须是 JSON'}), 400
-    command = _parse_device_command(request.get_data(as_text=True))
-    if command is None:
-        return jsonify({
-            'code': 400,
-            'message': '指令格式无效；device 仅支持 fan/pump/light/valve/relay，state 仅支持数字 0 或 1',
-        }), 400
-    try:
-        publish_device_command(command['device'], command['state'])
-    except Exception as exc:
-        log_error(f"Failed to publish device command: {exc}")
-        return jsonify({'code': 503, 'message': '设备指令发布失败，请检查 MQTT 服务'}), 503
-
-    try:
-        conn = get_db()
-        save_device_command(conn, command['device'], command['state'], actor=session.get('username'))
-        conn.commit()
-    except Exception as exc:
-        log_warning(f"Failed to persist device command: {exc}")
-
-    log_info(f"Device command published: device={command['device']}, state={command['state']}")
-    return jsonify({'code': 0, 'message': '指令已发布', 'data': command}), 200
 
 
 # ==============================================================================
@@ -605,268 +454,51 @@ def trend_data():
     获取历史趋势数据
     查询参数:
         params: 要查询的字段，逗号分隔（默认: temp，最多2个）
-                可选值: ph, co2, soil_humi, light, temp, air_humi
-        unit: 时间粒度（默认: hour）
-              可选值: 30m, 1h, 6h, 12h, hour, day, week, month, year, live
-        start: 自定义开始时间（可选）
-        end: 自定义结束时间（可选）
-    返回:
-        {
-            "labels": ["2024-01-01 00:00", ...],  // 时间标签
-            "full_labels": [...],                 // 完整时间标签
-            "datasets": {                         // 各字段数据
-                "temp": [25.3, 25.5, ...],
-                "air_humi": [65.2, 64.8, ...]
-            }
-        }
+        unit: 时间粒度（默认: hour），支持 30m/1h/6h/12h/hour/day/week/month/year/live
+        start/end: 自定义时间范围（可选）
     """
-    # 获取查询参数
-    params_str = request.args.get('params', 'temp')  # 查询字段
-    unit = request.args.get('unit', 'hour')         # 时间粒度
-    start_str = request.args.get('start')           # 自定义开始时间
-    end_str = request.args.get('end')               # 自定义结束时间
-    
-    # 校验并过滤允许的字段（最多2个，防止查询过慢）
-    allowed_fields = ['ph', 'co2', 'soil_humi', 'light', 'temp', 'air_humi']
-    fields = [f.strip() for f in params_str.split(',') if f.strip() in allowed_fields][:2]
-    
-    # 如果没有合法字段，返回错误
+    params_str = request.args.get('params', 'temp')
+    unit = request.args.get('unit', 'hour')
+    start_str = request.args.get('start')
+    end_str = request.args.get('end')
+
+    fields = parse_trend_fields(params_str)
     if not fields:
         return jsonify({'error': 'invalid params'}), 400
 
-    # 实时模式：直接获取最近60条原始数据
     if unit == 'live':
         try:
-            conn = get_db()
-            cur = conn.cursor()
-            
-            # 查询最近60条数据
-            sql = f"SELECT time, {', '.join(fields)} FROM sensor_data ORDER BY time DESC LIMIT 60"
-            cur.execute(sql)
-            rows = cur.fetchall()
-            
-            cur.close()
-
-            # 反转数据（按时间正序）
-            rows.reverse()
-            
-            # 构造返回数据
-            labels = []
-            full_labels = []
-            datasets = {f: [] for f in fields}
-            
-            for row in rows:
-                t = row[0]
-                time_str = t.strftime('%Y-%m-%d %H:%M:%S')
-                labels.append(time_str)
-                full_labels.append(time_str)
-                
-                # 填充各字段数据
-                for idx, f in enumerate(fields):
-                    val = row[idx + 1]
-                    datasets[f].append(round(float(val), 2) if val is not None else None)
-            
-            return jsonify({'labels': labels, 'full_labels': full_labels, 'datasets': datasets})
+            return jsonify(query_live_trend(get_db(), fields))
         except Exception as e:
             log_error(f"Error in /trend live: {e}")
             return jsonify({'error': str(e)}), 500
 
-    # 非实时模式：按时间桶聚合
     now = datetime.now()
-    
-    # 处理自定义时间范围
     if start_str:
         try:
-            # 解析时间字符串（兼容多种格式）
-            def parse_dt(s):
-                return datetime.fromisoformat(s.replace('Z', '+00:00'))
-
-            start_date = parse_dt(start_str)
-            end_date = parse_dt(end_str) if end_str else now
+            start_date = parse_iso_datetime(start_str)
+            end_date = parse_iso_datetime(end_str) if end_str else now
             if start_date.tzinfo is not None or end_date.tzinfo is not None:
-                # sensor_data.time is TIMESTAMP; ingestion casts to_timestamp()
-                # using the database session zone, not the browser/server zone.
-                zone_cur = get_db().cursor()
-                try:
-                    zone_cur.execute('SELECT %s::timestamptz::timestamp, %s::timestamptz::timestamp', (start_date, end_date))
-                    start_date, end_date = zone_cur.fetchone()
-                finally:
-                    zone_cur.close()
+                start_date, end_date = normalize_timezone_bounds(get_db(), start_date, end_date)
             if end_date < start_date:
                 return jsonify(error='开始时间不能晚于结束时间'), 400
-            
-            # 根据时间跨度自动选择粒度
-            delta = end_date - start_date
-            if delta.days > 60:
-                grain = 'day'
-                db_interval = '1 day'
-            elif delta.days > 2:
-                grain = 'hour'
-                db_interval = '1 hour'
-            else:
-                grain = 'minute'
-                db_interval = '1 minute'
-            
-            limit = 1000
+            db_interval, _ = resolve_custom_interval(start_date, end_date)
+            limit = None
         except ValueError:
             return jsonify({'error': 'invalid date format'}), 400
         except Exception:
             log_error('Failed to normalize custom trend dates')
             return jsonify(error='趋势服务暂不可用'), 503
     else:
-        # 使用预设时间范围
-        intervals = {
-            '30m':   (now - timedelta(minutes=30),  '5 seconds', 360),
-            '1h':    (now - timedelta(hours=1),     '10 seconds', 360),
-            '6h':    (now - timedelta(hours=6),     '1 minute',  360),
-            '12h':   (now - timedelta(hours=12),    '1 minute',  720),
-            'hour':  (now - timedelta(hours=24),    '1 minute',  1440),
-            'day':   (now - timedelta(days=7),      '10 minutes', 1008),
-            'week':  (now - timedelta(weeks=8),     '1 week',    8),
-            'month': (now - timedelta(days=365),    '1 month',   12),
-            'year':  (now - timedelta(days=1825),   '1 year',    5)
-        }
-        
-        # 校验时间粒度参数
-        if unit not in intervals:
+        preset = resolve_preset_window(unit, now)
+        if preset is None:
             return jsonify({'error': 'invalid unit'}), 400
-            
-        start_date, db_interval, limit = intervals[unit]
-        grain = db_interval
-        end_date = now
+        start_date, end_date, db_interval, limit = preset
 
     try:
-        # 连接数据库cursor(游标)
-        conn = get_db()
-        cur = conn.cursor()
-        
-        # 根据粒度选择时间桶表达式
-        # month/year 使用 date_trunc，其他使用 time_bucket
-        if db_interval == '1 month':
-            bucket_expr = "date_trunc('month', time)"
-        elif db_interval == '1 year':
-            bucket_expr = "date_trunc('year', time)"
-        else:
-            bucket_expr = f"time_bucket(CAST('{db_interval}' AS INTERVAL), time)"
-
-        # 构建 AVG 查询表达式
-        avg_selects = ", ".join([f"AVG({f}) AS avg_{f}" for f in fields])
-        
-        # 执行时间桶聚合查询
-        sql = f"""
-            SELECT
-                {bucket_expr} AS bucket,
-                {avg_selects}
-            FROM sensor_data
-            WHERE time >= %s AND time <= %s
-            GROUP BY bucket
-            ORDER BY bucket ASC
-        """
-        cur.execute(sql, (start_date, end_date))
-        rows = cur.fetchall()
-        
-        cur.close()
-
-        # 将时间戳对齐到时间桶边界的辅助函数
-        def align_timestamp(dt, interval_str):
-            if interval_str == '5 seconds':
-                return dt.replace(second=(dt.second // 5) * 5, microsecond=0)
-            elif interval_str == '10 seconds':
-                return dt.replace(second=(dt.second // 10) * 10, microsecond=0)
-            elif interval_str == '1 minute':
-                return dt.replace(second=0, microsecond=0)
-            elif interval_str == '10 minutes':
-                return dt.replace(minute=(dt.minute // 10) * 10, second=0, microsecond=0)
-            elif interval_str == '1 hour':
-                return dt.replace(minute=0, second=0, microsecond=0)
-            elif interval_str == '1 day':
-                return dt.replace(hour=0, minute=0, second=0, microsecond=0)
-            elif interval_str == '1 week':
-                # 对齐到周一
-                monday = dt - timedelta(days=dt.weekday())
-                return monday.replace(hour=0, minute=0, second=0, microsecond=0)
-            return dt
-
-        # 获取时间步长
-        if db_interval == '5 seconds':
-            step = timedelta(seconds=5)
-        elif db_interval == '10 seconds':
-            step = timedelta(seconds=10)
-        elif db_interval == '1 minute':
-            step = timedelta(minutes=1)
-        elif db_interval == '10 minutes':
-            step = timedelta(minutes=10)
-        elif db_interval == '1 hour':
-            step = timedelta(hours=1)
-        elif db_interval == '1 day':
-            step = timedelta(days=1)
-        elif db_interval == '1 week':
-            step = timedelta(weeks=1)
-        else:
-            step = None
-
-        # 将时间戳转换为无时区的辅助函数
-        def make_naive(dt):
-            return dt.replace(tzinfo=None) if dt else None
-
-        # 构建数据库结果的快速查找字典（O(1) 查询）
-        data_map = {}
-        for row in rows:
-            if row[0]:
-                data_map[make_naive(row[0])] = row[1:]
-
-        # 对齐起始和结束时间到时间桶边界
-        aligned_start = align_timestamp(start_date, db_interval)
-        aligned_end = align_timestamp(end_date, db_interval)
-
-        # 构建填充后的数据数组（处理缺失数据点）
-        padded_rows = []
-        if step is not None:
-            current_time = aligned_start
-            while current_time <= aligned_end:
-                val = data_map.get(current_time)
-                if val is not None:
-                    # 有数据，直接使用
-                    padded_rows.append((current_time, *val))
-                else:
-                    # 缺失读数保留为 null，与真实零值区分
-                    padded_rows.append((current_time, *[None for _ in fields]))
-                current_time += step
-        else:
-            # month/year 粒度的回退处理（缺失数据极少）
-            padded_rows = [(make_naive(r[0]), *r[1:]) for r in rows if r[0]]
-
-        # 短时间粒度（5s/10s 桶）显示到秒，分钟级以上不显示秒
-        if db_interval in ('5 seconds', '10 seconds'):
-            time_fmt = '%Y-%m-%d %H:%M:%S'
-        else:
-            time_fmt = '%Y-%m-%d %H:%M'
-
-        # 构造返回数据
-        labels = []
-        full_labels = [b[0].strftime(time_fmt) for b in padded_rows]
-        datasets = {f: [] for f in fields}
-
-        for row in padded_rows:
-            bucket = row[0]
-            labels.append(bucket.strftime(time_fmt))
-                
-            # 填充各字段数据
-            for idx, f in enumerate(fields):
-                val = row[idx + 1]
-                datasets[f].append(round(float(val), 2) if val is not None else None)
-
-        # 非自定义查询时，限制返回数据量（防止前端渲染压力）
-        if not start_str: 
-            labels = labels[-limit:]
-            full_labels = full_labels[-limit:]
-            for f in fields:
-                datasets[f] = datasets[f][-limit:]
-
-        return jsonify({'labels': labels, 'full_labels': full_labels, 'datasets': datasets})
-
+        payload = query_bucketed_trend(get_db(), fields, start_date, end_date, db_interval, limit=limit)
+        return jsonify(payload)
     except Exception as e:
-        # 错误处理
         log_error(f"Error in /trend: {e}")
         log_error(traceback.format_exc())
         return jsonify({'error': str(e)}), 500
