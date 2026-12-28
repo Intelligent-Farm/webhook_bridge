@@ -14,7 +14,7 @@ import type {
 } from '../api/devices';
 import { errorMessage } from '../lib/errors';
 
-export const ACK_TIMEOUT_MS = 8000;
+export const ACK_TIMEOUT_MS = 15000;
 
 export const DEVICE_LABELS: Record<DeviceName, string> = {
   fan: '通风风机',
