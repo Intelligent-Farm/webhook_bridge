@@ -139,7 +139,7 @@ export function Dashboard() {
   const titles = { ai: 'AI 农事助手', logs: '运行日志', settings: '账户设置' };
   const nodePillText =
     nodeState === 'online'
-      ? `节点在线 · ${formatRelativeAge(data.latest?.time, now)}`
+      ? '节点在线'
       : nodeState === 'backfilling'
         ? '历史补传中 · 节点未上报'
         : nodeState === 'offline'
