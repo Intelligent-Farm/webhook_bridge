@@ -468,6 +468,40 @@ class AutomationStoreAndRouteTests(unittest.TestCase):
         sse.assert_called_once()
         auto_fn.assert_called_once()
 
+    def test_encode_edge_rules_payload_and_retained_mqtt_sync(self):
+        from core.device_control import encode_edge_rules_payload, publish_edge_rules
+
+        rules = [
+            _make_rule(id=1, metric='temp', device='fan', direction='above',
+                       trigger_threshold=28.5, release_threshold=25.0, cooldown_seconds=15, enabled=True),
+            _make_rule(id=2, metric='soil_humi', device='pump', direction='below',
+                       trigger_threshold=35.0, release_threshold=55.0, cooldown_seconds=20, enabled=False),
+            _make_rule(id=3, metric='light', device='light', direction='below',
+                       trigger_threshold=300.0, release_threshold=800.0, cooldown_seconds=10, enabled=True),
+        ]
+        payload = encode_edge_rules_payload('auto', rules)
+        self.assertEqual(payload, '{"m":1,"r":[[0,1,1,285,250,15],[3,3,0,3000,8000,10]]}')
+        self.assertLessEqual(len(payload.encode('utf-8')), 255)
+
+        with patch('core.device_control.mqtt_publish.single') as pub_single:
+            out = publish_edge_rules('auto', rules)
+        self.assertEqual(out, payload)
+        pub_single.assert_called_once()
+        self.assertEqual(pub_single.call_args.args[0], 'farm/control/rules')
+        self.assertEqual(pub_single.call_args.args[1], payload)
+        self.assertTrue(pub_single.call_args.kwargs['retain'])
+        self.assertEqual(pub_single.call_args.kwargs['qos'], 1)
+
+        self.login()
+        mode_payload = {'mode': 'auto', 'updated_at': '2026-12-29T00:00:00', 'updated_by': 'admin', 'rules': rules}
+        with patch('routes.automation.get_db'), \
+             patch('routes.automation.update_automation_mode', return_value=mode_payload), \
+             patch('routes.automation.broadcast_automation_update'), \
+             patch('routes.automation.publish_edge_rules', return_value=payload) as sync_pub:
+            resp = self.client.put('/api/automation/mode', json={'mode': 'auto'})
+        self.assertEqual(resp.status_code, 200)
+        sync_pub.assert_called_once_with('auto', rules)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -56,6 +56,7 @@ MQTT_CONTROL_CONFIG = {
     "username": os.getenv("MQTT_USERNAME", ""),
     "password": os.getenv("MQTT_PASSWORD", ""),
     "topic": os.getenv("MQTT_CONTROL_TOPIC", "farm/control/set"),
+    "rules_topic": os.getenv("MQTT_RULES_TOPIC", "farm/control/rules"),
     "keepalive": int(os.getenv("MQTT_KEEPALIVE", "30")),
 }
 

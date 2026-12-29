@@ -39,8 +39,10 @@ from flask import Flask
 from flask_cors import CORS
 from datetime import timedelta
 
-from core.logger import init_logger
-from core.db import init_db_pool, close_db, close_db_pool
+from core.automation_store import fetch_automation_config
+from core.device_control import publish_edge_rules
+from core.logger import init_logger, log_info, log_warning
+from core.db import init_db_pool, close_db, close_db_pool, get_db
 from routes.api import api_bp
 from routes.automation import automation_bp
 from routes.devices import devices_bp
@@ -79,6 +81,21 @@ init_db_pool()
 
 # 注册应用退出时清理连接池（atexit 确保应用退出时执行一次）
 atexit.register(close_db_pool)
+
+
+def _sync_edge_rules_on_startup():
+    """启动时主动向 EMQX 发布一次保留规则消息，确保网关上线/重连即可同步最新规则。"""
+    try:
+        with app.app_context():
+            conn = get_db()
+            data = fetch_automation_config(conn)
+            payload = publish_edge_rules(data['mode'], data['rules'])
+            log_info(f"Startup edge automation rules synced to MQTT ({len(payload)} bytes)")
+    except Exception as exc:
+        log_warning(f"Startup edge automation rules sync skipped: {exc}")
+
+
+_sync_edge_rules_on_startup()
 
 # 注册蓝图
 app.register_blueprint(api_bp, url_prefix='/api')

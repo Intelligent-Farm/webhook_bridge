@@ -20,10 +20,20 @@ from core.automation_store import (
     update_automation_mode,
 )
 from core.db import get_db
-from core.logger import log_error, log_info
+from core.device_control import publish_edge_rules
+from core.logger import log_error, log_info, log_warning
 from core.sse import broadcast_automation_update
 
 automation_bp = Blueprint('automation', __name__)
+
+
+def _sync_edge_rules_safe(data: dict) -> None:
+    """Best-effort retained MQTT push so gateway persists latest rules into W25Q64."""
+    try:
+        payload = publish_edge_rules(data.get('mode', 'manual'), data.get('rules', []))
+        log_info(f"Synced edge automation rules to MQTT ({len(payload)} bytes)")
+    except Exception as exc:
+        log_warning(f"Failed to sync edge automation rules to MQTT: {exc}")
 
 
 @automation_bp.route('', methods=['GET'])
@@ -62,6 +72,7 @@ def set_automation_mode():
         'updated_at': data['updated_at'],
         'updated_by': data['updated_by'],
     })
+    _sync_edge_rules_safe(data)
     log_info(f"Automation mode switched to {mode} by {actor}")
     return jsonify({'code': 0, 'message': '模式已更新', 'data': data}), 200
 
@@ -92,6 +103,7 @@ def put_automation_rules():
         'updated_at': data['updated_at'],
         'updated_by': actor,
     })
+    _sync_edge_rules_safe(data)
     log_info(f"Automation rules updated ({len(data['rules'])} rules) by {actor}")
     return jsonify({'code': 0, 'message': '规则已保存', 'data': data}), 200
 
@@ -120,6 +132,7 @@ def post_automation_rule():
         'updated_at': data['updated_at'],
         'updated_by': actor,
     })
+    _sync_edge_rules_safe(data)
     log_info(f"Automation rule created: id={created['id']}, name={created['name']} by {actor}")
     return jsonify({'code': 0, 'message': '规则已创建', 'data': created, 'config': data}), 201
 
@@ -144,5 +157,6 @@ def remove_automation_rule(rule_id: int):
         'updated_at': data['updated_at'],
         'updated_by': actor,
     })
+    _sync_edge_rules_safe(data)
     log_info(f"Automation rule deleted: id={rule_id} by {actor}")
     return jsonify({'code': 0, 'message': '规则已删除', 'data': data}), 200
