@@ -44,6 +44,9 @@ def register_middleware(app):
     """
     @app.before_request
     def before_request():
+        if request.method == 'OPTIONS':
+            return
+
         path = request.path
         session.permanent = True
 

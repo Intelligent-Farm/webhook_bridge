@@ -317,12 +317,7 @@ export function AutomationRulesPanel({ onSaved, onClose }: AutomationRulesPanelP
       {loading && !rules ? (
         <div className="empty-state">正在加载联动规则…</div>
       ) : (
-        <form
-          onSubmit={event => {
-            event.preventDefault();
-            void handleSaveRules();
-          }}
-        >
+        <>
           <div className="automation-toolbar">
             <span className="muted">共 {rules?.length ?? 0} 条联动规则（已启用 {(rules ?? []).filter(r => r.enabled).length} 条）</span>
             <button
@@ -337,7 +332,15 @@ export function AutomationRulesPanel({ onSaved, onClose }: AutomationRulesPanelP
           </div>
 
           {showAddForm && (
-            <fieldset className="alert-rule automation-draft-card" disabled={adding}>
+            <form
+              onSubmit={event => {
+                event.preventDefault();
+                if (!adding && draftHint.valid) {
+                  void handleCreateRule();
+                }
+              }}
+            >
+              <fieldset className="alert-rule automation-draft-card" disabled={adding}>
               <legend>新增自定义规则</legend>
               <div className="automation-fields-row">
                 <label>
@@ -422,16 +425,23 @@ export function AutomationRulesPanel({ onSaved, onClose }: AutomationRulesPanelP
               <div className="alert-dialog-actions">
                 <button type="button" className="button small" onClick={() => setShowAddForm(false)}>取消</button>
                 <button
-                  type="button"
+                  type="submit"
                   className="button primary small"
                   disabled={adding || !draftHint.valid}
-                  onClick={() => void handleCreateRule()}
                 >
                   {adding ? '正在添加…' : '确认添加'}
                 </button>
               </div>
-            </fieldset>
+              </fieldset>
+            </form>
           )}
+
+          <form
+            onSubmit={event => {
+              event.preventDefault();
+              void handleSaveRules();
+            }}
+          >
 
           {!rules?.length ? (
             <div className="empty-state">暂无联动规则，点击上方“新增规则”创建。</div>
@@ -570,7 +580,8 @@ export function AutomationRulesPanel({ onSaved, onClose }: AutomationRulesPanelP
               {saving ? '正在保存…' : '保存规则'}
             </button>
           </div>
-        </form>
+          </form>
+        </>
       )}
     </div>
   );

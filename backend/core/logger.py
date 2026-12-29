@@ -51,7 +51,7 @@ def init_logger(app):
     # 创建文件轮转处理器，输出到指定日志文件
     # maxBytes: 单个文件最大10MB，backupCount: 保留5个备份
     
-    file_handler = RotatingFileHandler(LOG_FILE_PATH, maxBytes=10485760, backupCount=5)
+    file_handler = RotatingFileHandler(LOG_FILE_PATH, maxBytes=10485760, backupCount=5, encoding='utf-8')
     file_handler.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(message)s'))
     # 将文件处理器添加到应用日志器
     app.logger.addHandler(file_handler)

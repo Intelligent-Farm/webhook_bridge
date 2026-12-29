@@ -194,7 +194,15 @@ def control_device():
                 'message': '当前为自动联动模式，请先切换为手动模式后再人工控制设备',
             }), 409
     except Exception as exc:
+        try:
+            get_db().rollback()
+        except Exception:
+            pass
         log_warning(f"Failed to verify automation mode before manual control: {exc}")
+        return jsonify({
+            'code': 503,
+            'message': '无法确认当前控制模式，请稍后重试',
+        }), 503
 
     cmd_at = datetime.now()
     try:

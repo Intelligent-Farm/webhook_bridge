@@ -24,7 +24,14 @@ export function useDashboardData(
   const [errors, setErrors] = useState<string[]>([]);
   const controller = useRef<AbortController | null>(null);
   const accept = useCallback((data: SensorData) => {
-    setLatest(previous => previous && timestamp(previous.time) > timestamp(data.time) ? previous : data);
+    setLatest(previous => {
+      const prevTs = previous ? timestamp(previous.time) : NaN;
+      const nextTs = timestamp(data.time);
+      if (previous && Number.isFinite(prevTs) && (!Number.isFinite(nextTs) || prevTs > nextTs)) {
+        return previous;
+      }
+      return data;
+    });
   }, []);
   const stream = useSensorStream({
     onMessage: data => {

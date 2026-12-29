@@ -102,12 +102,14 @@ export function useDeviceControl({
 
   const refresh = useCallback(() => {
     if (!enabled) return;
+    const startedAt = Date.now();
     void deviceApi.getStatus().then(snapshot => {
       setStates(previous => {
         const next = { ...previous };
         for (const key of Object.keys(snapshot) as DeviceName[]) {
           const ack = snapshot[key];
-          if (ack && ack.ok && !timersRef.current[key]) {
+          const newerLiveAck = (lastAckRef.current[key]?.time ?? 0) >= startedAt;
+          if (ack && ack.ok && !timersRef.current[key] && !newerLiveAck) {
             next[key] = ack.state;
           }
         }
@@ -117,7 +119,8 @@ export function useDeviceControl({
         const next = { ...previous };
         for (const key of Object.keys(snapshot) as DeviceName[]) {
           const ack = snapshot[key];
-          if (ack && !timersRef.current[key]) {
+          const newerLiveAck = (lastAckRef.current[key]?.time ?? 0) >= startedAt;
+          if (ack && !timersRef.current[key] && !newerLiveAck) {
             next[key] = ack.ok ? 'confirmed' : 'failed';
           }
         }

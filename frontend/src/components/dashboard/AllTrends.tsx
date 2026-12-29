@@ -25,9 +25,20 @@ export function AllTrends({ live, initialExpanded = null, initialRange = null }:
   const liveRef = useRef(live);
   liveRef.current = live;
   useEffect(() => {
+    setExpanded(initialExpanded);
+  }, [initialExpanded]);
+  useEffect(() => {
+    if (initialRange) {
+      setUnit('custom');
+    } else {
+      setUnit(current => (current === 'custom' ? 'live' : current));
+    }
+  }, [initialRange]);
+  useEffect(() => {
+    const effectiveUnit: TrendInterval = unit === 'custom' && !initialRange ? 'live' : unit;
     const controller = new AbortController();
     setLoading(true); setErrors([]); setSeries({});
-    Promise.allSettled(pairs.map(fields => sensorApi.getTrend({ fields, unit, ...(unit === 'custom' && initialRange ? initialRange : {}) }, controller.signal))).then(results => {
+    Promise.allSettled(pairs.map(fields => sensorApi.getTrend({ fields, unit: effectiveUnit, ...(effectiveUnit === 'custom' && initialRange ? initialRange : {}) }, controller.signal))).then(results => {
       if (controller.signal.aborted) return;
       const next: Partial<Record<SensorKey, TrendRow[]>> = {};
       const failures: string[] = [];
@@ -35,7 +46,7 @@ export function AllTrends({ live, initialExpanded = null, initialRange = null }:
         if (result.status === 'rejected') { failures.push(errorMessage(result.reason)); return; }
         let rows = toTrendRows(result.value);
         const latest = liveRef.current;
-        if (unit === 'live' && latest?.time && !latest.is_backfill && (!rows.length || timestamp(latest.time) > timestamp(rows[rows.length - 1]!.time))) {
+        if (effectiveUnit === 'live' && latest?.time && !latest.is_backfill && (!rows.length || timestamp(latest.time) > timestamp(rows[rows.length - 1]!.time))) {
           rows = [...rows, { ...latest, time: typeof latest.time === 'number' ? new Date(latest.time * 1000).toISOString() : latest.time }].slice(-60);
         }
         pairs[index]!.forEach(key => { next[key] = rows; });

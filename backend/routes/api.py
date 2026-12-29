@@ -71,9 +71,21 @@ def _now_unix() -> float:
     return time.time()
 
 
+def _iso_from_unix(ts: float) -> str:
+    """将 Unix 时间戳格式化为带本地时区偏移的 ISO-8601 字符串，确保跨时区浏览器解析一致。"""
+    return datetime.fromtimestamp(ts).astimezone().isoformat()
+
+
+def _iso_from_datetime(value) -> str:
+    """将数据库 datetime 格式化为带时区偏移的 ISO-8601 字符串。"""
+    if value is None:
+        return None
+    return value.astimezone().isoformat()
+
+
 def _record_ingest(server_now: float, reading_time_iso: str, is_backfill: bool) -> str:
     """记录最近一次网关上报与历史补传到达时间，供 /api/latest 区分离线与补传状态。"""
-    received_at = datetime.fromtimestamp(server_now).isoformat()
+    received_at = _iso_from_unix(server_now)
     with _ingest_lock:
         _ingest_state['last_ingest_unix'] = server_now
         _ingest_state['last_ingest_at'] = received_at
@@ -147,11 +159,11 @@ def handle_sensor_data():
     """
     try:
         # 获取请求体中的 JSON 数据
-        data = request.get_json()
-        
-        # 校验 JSON 数据是否存在
-        if not data:
-            log_warning("Received request without JSON data")
+        data = request.get_json(silent=True)
+
+        # 校验 JSON 数据是否存在且为对象
+        if not isinstance(data, dict):
+            log_warning("Received request without JSON object data")
             return jsonify({"code": 400, "message": "No JSON data"}), 400
 
         # 记录收到的原始数据（限制长度避免日志过大）
@@ -174,6 +186,10 @@ def handle_sensor_data():
             else:
                 # payload 已经是对象，直接使用
                 payload = payload_str
+
+        if not isinstance(payload, dict):
+            log_warning("Received non-object sensor payload")
+            return jsonify({"code": 400, "message": "Invalid payload format"}), 400
 
         # 从 payload 中提取各个传感器字段
         temp = payload.get('temp')           # 温度
@@ -205,7 +221,7 @@ def handle_sensor_data():
             return jsonify({"code": 400, "message": "time 必须为有效 Unix 时间戳"}), 400
 
         try:
-            reading_time = datetime.fromtimestamp(timestamp_unix).isoformat()
+            reading_time = _iso_from_unix(timestamp_unix)
         except (ValueError, OverflowError, OSError):
             return jsonify(code=400, message='time 超出有效范围'), 400
 
@@ -401,7 +417,7 @@ def latest_data():
         )
         ingest_status = _get_ingest_status(_now_unix())
         return jsonify({
-            'time': row[0].isoformat() if row[0] else None,
+            'time': _iso_from_datetime(row[0]),
             'temp': cleaned['temp'],
             'air_humi': cleaned['air_humi'],
             'soil_humi': cleaned['soil_humi'],
@@ -603,6 +619,8 @@ def trend_data():
                 start_date, end_date = normalize_timezone_bounds(get_db(), start_date, end_date)
             if end_date < start_date:
                 return jsonify(error='开始时间不能晚于结束时间'), 400
+            if (end_date - start_date).days > 3660:
+                return jsonify(error='自定义查询跨度不能超过 10 年'), 400
             db_interval, _ = resolve_custom_interval(start_date, end_date)
             limit = None
         except ValueError:

@@ -83,14 +83,31 @@ init_db_pool()
 atexit.register(close_db_pool)
 
 
+@app.teardown_appcontext
+def return_db_connection(exception=None):
+    """
+    Flask 请求结束后归还数据库连接到连接池
+
+    每个请求结束时调用 close_db()，将当前请求使用的连接归还到连接池。
+    如果有未提交的异常，会自动回滚事务。
+
+    注意：这里归还的是单个连接，不是销毁整个连接池。
+    连接池本身在应用退出时由 atexit 钩子负责关闭。
+    """
+    close_db(exception)
+
+
 def _sync_edge_rules_on_startup():
     """启动时主动向 EMQX 发布一次保留规则消息，确保网关上线/重连即可同步最新规则。"""
     try:
         with app.app_context():
-            conn = get_db()
-            data = fetch_automation_config(conn)
-            payload = publish_edge_rules(data['mode'], data['rules'])
-            log_info(f"Startup edge automation rules synced to MQTT ({len(payload)} bytes)")
+            try:
+                conn = get_db()
+                data = fetch_automation_config(conn)
+                payload = publish_edge_rules(data['mode'], data['rules'])
+                log_info(f"Startup edge automation rules synced to MQTT ({len(payload)} bytes)")
+            finally:
+                close_db()
     except Exception as exc:
         log_warning(f"Startup edge automation rules sync skipped: {exc}")
 
@@ -108,20 +125,6 @@ app.register_blueprint(alerts_bp, url_prefix='/api/alerts')
 
 # 注册全局中间件（路由保护、登录状态检查等）
 register_middleware(app)
-
-
-@app.teardown_appcontext
-def return_db_connection(exception=None):
-    """
-    Flask 请求结束后归还数据库连接到连接池
-
-    每个请求结束时调用 close_db()，将当前请求使用的连接归还到连接池。
-    如果有未提交的异常，会自动回滚事务。
-
-    注意：这里归还的是单个连接，不是销毁整个连接池。
-    连接池本身在应用退出时由 atexit 钩子负责关闭。
-    """
-    close_db(exception)
 
 
 if __name__ == '__main__':

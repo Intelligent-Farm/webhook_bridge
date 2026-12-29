@@ -42,7 +42,7 @@ def init_db_pool():
     """
     global connection_pool
     try:
-        connection_pool = pool.SimpleConnectionPool(
+        connection_pool = pool.ThreadedConnectionPool(
             minconn=1,
             maxconn=10,
             **DB_CONFIG
@@ -78,18 +78,18 @@ def _get_raw_connection():
         raise
 
 
-def _return_connection(conn):
+def _return_connection(conn, discard=False):
     """
     归还连接到连接池（内部使用）
 
-    如果连接池已初始化，将连接归还到连接池以供后续复用；
+    如果连接池已初始化，将连接归还到连接池以供后续复用（损坏连接自动关闭丢弃）；
     如果连接池未初始化（单连接模式），关闭连接。
     """
     if conn is None:
         return
     try:
         if connection_pool:
-            connection_pool.putconn(conn)
+            connection_pool.putconn(conn, close=bool(discard or getattr(conn, 'closed', 0)))
         else:
             # 单连接模式：直接关闭连接，防止泄漏
             try:
@@ -142,13 +142,13 @@ def close_db(exception=None):
     """
     conn = g.pop('_db_conn', None)
     if conn is not None:
-        # 始终回滚，确保连接以干净状态归还池中
-        # 对于已 commit 的事务，rollback 是空操作
+        # 始终回滚，确保连接以干净状态归还池中；若回滚失败则标记丢弃该损坏连接
+        rollback_failed = False
         try:
             conn.rollback()
         except Exception:
-            pass
-        _return_connection(conn)
+            rollback_failed = True
+        _return_connection(conn, discard=rollback_failed)
 
 
 def close_db_pool():

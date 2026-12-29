@@ -54,7 +54,7 @@ export const authApi = {
 
   // 修改用户名
   updateProfile: async (username: string): Promise<AuthResponse> => {
-    const res = await apiClient.put<AuthResponse>('/auth/profile', { username });
+    const res = await apiClient.put<AuthResponse>('/auth/profile', { new_username: username });
     return res.data;
   },
 

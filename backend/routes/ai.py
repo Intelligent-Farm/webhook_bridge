@@ -36,7 +36,7 @@ import threading
 from datetime import datetime
 
 from core.logger import log_info, log_warning, log_error
-from core.db import get_db
+from core.db import get_db, close_db
 from core.ranges import RANGES, get_status
 from core.sensor_health import mask_faulted_metrics, parse_health_mask
 from config import AI_CONFIG
@@ -430,11 +430,16 @@ def ai_ask():
             # ==============================================================================
             # 解析请求参数
             # ==============================================================================
-            data = request.get_json()
-            if not data:
+            data = request.get_json(silent=True)
+            if not isinstance(data, dict):
                 return jsonify({"code": 400, "message": "No JSON data"}), 400
 
-            question = data.get('question', '').strip()
+            raw_question = data.get('question', '')
+            if raw_question is None:
+                raw_question = ''
+            if not isinstance(raw_question, str):
+                return jsonify({"code": 400, "message": "问题格式无效"}), 400
+            question = raw_question.strip()
             history = data.get('history', [])
 
             # 参数校验：问题长度限制
@@ -442,9 +447,12 @@ def ai_ask():
                 return jsonify({"code": 400, "message": "问题长度不能超过500字符"}), 400
 
             # ==============================================================================
-            # 获取传感器数据
+            # 获取传感器数据，并在进入长耗时外部 LLM 请求前立即归还数据库连接池
             # ==============================================================================
-            sensor_data = get_latest_sensor_data()
+            try:
+                sensor_data = get_latest_sensor_data()
+            finally:
+                close_db()
             if not sensor_data:
                 return jsonify({"code": 400, "message": "暂无传感器数据，请先等待数据上报"}), 400
 

@@ -236,6 +236,10 @@ def resolve_effective_device_state(
         return int(ack_state)
 
     if ack_ok is False and ack_at is not None:
+        # OFF command failed on hardware: treat device as still ON (1) so automation retries OFF.
+        # ON command failed on hardware: return None so automation retries ON without spamming OFF.
+        if ack_state == 0:
+            return 1
         return None
 
     if last_cmd_state is not None:

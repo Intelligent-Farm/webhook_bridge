@@ -468,6 +468,23 @@ class AutomationStoreAndRouteTests(unittest.TestCase):
         sse.assert_called_once()
         auto_fn.assert_called_once()
 
+    def test_failed_off_ack_retries_off_instead_of_staying_stuck_on(self):
+        now = datetime(2026, 12, 26, 12, 5, 0)
+        rule = _make_rule(trigger_threshold=35.0, release_threshold=55.0)
+        states = {
+            'pump': {
+                'last_command_state': 0,
+                'last_command_at': now - timedelta(seconds=30),
+                'ack_state': 0,
+                'ack_ok': False,
+                'ack_at': now - timedelta(seconds=25),
+            }
+        }
+        actions = evaluate_automation('auto', [rule], {'soil_humi': 60.0}, states, now)
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0]['device'], 'pump')
+        self.assertEqual(actions[0]['state'], 0)
+
     def test_encode_edge_rules_payload_and_retained_mqtt_sync(self):
         from core.device_control import encode_edge_rules_payload, publish_edge_rules
 

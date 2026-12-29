@@ -247,7 +247,10 @@ class SensorHealthAndApiTests(unittest.TestCase):
             latest_resp = self.client.get('/api/latest')
             self.assertEqual(latest_resp.status_code, 200)
             self.assertTrue(latest_resp.json['backfill_active'])
-            self.assertEqual(latest_resp.json['backfill_data_time'], datetime.fromtimestamp(old_ts).isoformat())
+            self.assertEqual(
+                latest_resp.json['backfill_data_time'],
+                datetime.fromtimestamp(old_ts).astimezone().isoformat(),
+            )
 
         # Live reading within 15s should NOT be treated as backfill and MUST trigger alerts & automation
         live_payload = {**payload, 'time': now_ts - 2}

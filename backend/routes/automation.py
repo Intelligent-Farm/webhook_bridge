@@ -10,6 +10,7 @@
     POST   /api/automation/rules           - 新增自定义联动规则
     DELETE /api/automation/rules/<rule_id> - 删除联动规则
 """
+import threading
 from flask import Blueprint, jsonify, request, session
 
 from core.automation_store import (
@@ -25,6 +26,7 @@ from core.logger import log_error, log_info, log_warning
 from core.sse import broadcast_automation_update
 
 automation_bp = Blueprint('automation', __name__)
+_edge_sync_lock = threading.Lock()
 
 
 def _sync_edge_rules_safe(data: dict) -> None:
@@ -59,20 +61,21 @@ def set_automation_mode():
         return jsonify({'code': 400, 'message': '模式仅支持 manual（手动）或 auto（自动）'}), 400
 
     actor = session.get('username')
-    try:
-        conn = get_db()
-        data = update_automation_mode(conn, mode, actor=actor)
-        conn.commit()
-    except Exception as exc:
-        log_error(f"Error in PUT /api/automation/mode: {exc}")
-        return jsonify({'code': 500, 'message': '切换控制模式失败'}), 500
+    with _edge_sync_lock:
+        try:
+            conn = get_db()
+            data = update_automation_mode(conn, mode, actor=actor)
+            conn.commit()
+        except Exception as exc:
+            log_error(f"Error in PUT /api/automation/mode: {exc}")
+            return jsonify({'code': 500, 'message': '切换控制模式失败'}), 500
 
-    broadcast_automation_update({
-        'mode': data['mode'],
-        'updated_at': data['updated_at'],
-        'updated_by': data['updated_by'],
-    })
-    _sync_edge_rules_safe(data)
+        broadcast_automation_update({
+            'mode': data['mode'],
+            'updated_at': data['updated_at'],
+            'updated_by': data['updated_by'],
+        })
+        _sync_edge_rules_safe(data)
     log_info(f"Automation mode switched to {mode} by {actor}")
     return jsonify({'code': 0, 'message': '模式已更新', 'data': data}), 200
 
@@ -86,24 +89,25 @@ def put_automation_rules():
     rules = payload.get('rules') if isinstance(payload, dict) else None
     actor = session.get('username')
 
-    try:
-        conn = get_db()
-        data = save_automation_rules(conn, rules, actor=actor)
-        conn.commit()
-    except ValueError as exc:
-        return jsonify({'code': 400, 'message': str(exc)}), 400
-    except LookupError as exc:
-        return jsonify({'code': 404, 'message': str(exc)}), 404
-    except Exception as exc:
-        log_error(f"Error in PUT /api/automation/rules: {exc}")
-        return jsonify({'code': 500, 'message': '保存联动规则失败'}), 500
+    with _edge_sync_lock:
+        try:
+            conn = get_db()
+            data = save_automation_rules(conn, rules, actor=actor)
+            conn.commit()
+        except ValueError as exc:
+            return jsonify({'code': 400, 'message': str(exc)}), 400
+        except LookupError as exc:
+            return jsonify({'code': 404, 'message': str(exc)}), 404
+        except Exception as exc:
+            log_error(f"Error in PUT /api/automation/rules: {exc}")
+            return jsonify({'code': 500, 'message': '保存联动规则失败'}), 500
 
-    broadcast_automation_update({
-        'mode': data['mode'],
-        'updated_at': data['updated_at'],
-        'updated_by': actor,
-    })
-    _sync_edge_rules_safe(data)
+        broadcast_automation_update({
+            'mode': data['mode'],
+            'updated_at': data['updated_at'],
+            'updated_by': actor,
+        })
+        _sync_edge_rules_safe(data)
     log_info(f"Automation rules updated ({len(data['rules'])} rules) by {actor}")
     return jsonify({'code': 0, 'message': '规则已保存', 'data': data}), 200
 
@@ -116,23 +120,24 @@ def post_automation_rule():
     payload = request.get_json(silent=True)
     actor = session.get('username')
 
-    try:
-        conn = get_db()
-        created = create_automation_rule(conn, payload, actor=actor)
-        data = fetch_automation_config(conn)
-        conn.commit()
-    except ValueError as exc:
-        return jsonify({'code': 400, 'message': str(exc)}), 400
-    except Exception as exc:
-        log_error(f"Error in POST /api/automation/rules: {exc}")
-        return jsonify({'code': 500, 'message': '新增联动规则失败'}), 500
+    with _edge_sync_lock:
+        try:
+            conn = get_db()
+            created = create_automation_rule(conn, payload, actor=actor)
+            data = fetch_automation_config(conn)
+            conn.commit()
+        except ValueError as exc:
+            return jsonify({'code': 400, 'message': str(exc)}), 400
+        except Exception as exc:
+            log_error(f"Error in POST /api/automation/rules: {exc}")
+            return jsonify({'code': 500, 'message': '新增联动规则失败'}), 500
 
-    broadcast_automation_update({
-        'mode': data['mode'],
-        'updated_at': data['updated_at'],
-        'updated_by': actor,
-    })
-    _sync_edge_rules_safe(data)
+        broadcast_automation_update({
+            'mode': data['mode'],
+            'updated_at': data['updated_at'],
+            'updated_by': actor,
+        })
+        _sync_edge_rules_safe(data)
     log_info(f"Automation rule created: id={created['id']}, name={created['name']} by {actor}")
     return jsonify({'code': 0, 'message': '规则已创建', 'data': created, 'config': data}), 201
 
@@ -141,22 +146,23 @@ def post_automation_rule():
 def remove_automation_rule(rule_id: int):
     """Delete an automation rule by id."""
     actor = session.get('username')
-    try:
-        conn = get_db()
-        deleted = delete_automation_rule(conn, rule_id)
-        if not deleted:
-            return jsonify({'code': 404, 'message': '联动规则不存在'}), 404
-        data = fetch_automation_config(conn)
-        conn.commit()
-    except Exception as exc:
-        log_error(f"Error in DELETE /api/automation/rules/{rule_id}: {exc}")
-        return jsonify({'code': 500, 'message': '删除联动规则失败'}), 500
+    with _edge_sync_lock:
+        try:
+            conn = get_db()
+            deleted = delete_automation_rule(conn, rule_id)
+            if not deleted:
+                return jsonify({'code': 404, 'message': '联动规则不存在'}), 404
+            data = fetch_automation_config(conn)
+            conn.commit()
+        except Exception as exc:
+            log_error(f"Error in DELETE /api/automation/rules/{rule_id}: {exc}")
+            return jsonify({'code': 500, 'message': '删除联动规则失败'}), 500
 
-    broadcast_automation_update({
-        'mode': data['mode'],
-        'updated_at': data['updated_at'],
-        'updated_by': actor,
-    })
-    _sync_edge_rules_safe(data)
+        broadcast_automation_update({
+            'mode': data['mode'],
+            'updated_at': data['updated_at'],
+            'updated_by': actor,
+        })
+        _sync_edge_rules_safe(data)
     log_info(f"Automation rule deleted: id={rule_id} by {actor}")
     return jsonify({'code': 0, 'message': '规则已删除', 'data': data}), 200

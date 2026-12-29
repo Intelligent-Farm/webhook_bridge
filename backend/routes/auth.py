@@ -143,21 +143,24 @@ def captcha():
 @auth_bp.route('/login', methods=['POST'])
 def login():
     try:
-        data = request.get_json()
-        if not data:
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
             return jsonify({"code": 400, "message": "No JSON data"}), 400
-        
+
         username = data.get('username')
         password = data.get('password')
-        captcha = data.get('captcha', '').lower()
-        
-        if not username or not password:
+        raw_captcha = data.get('captcha')
+
+        if not isinstance(username, str) or not isinstance(password, str) or not username or not password:
             return jsonify({"code": 400, "message": "用户名和密码不能为空"}), 400
-        
-        session_captcha = session.get('captcha', '')
-        if captcha != session_captcha:
+
+        session_captcha = session.pop('captcha', None)
+        if (
+            not session_captcha
+            or not isinstance(raw_captcha, str)
+            or raw_captcha.strip().lower() != session_captcha
+        ):
             return jsonify({"code": 400, "message": "验证码错误"}), 400
-        session.pop('captcha', None)
         
         conn = get_db()
         cur = conn.cursor()
@@ -193,27 +196,30 @@ def login():
 def register():
    
     try:
-        data = request.get_json()
-        if not data:
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
             return jsonify({"code": 400, "message": "No JSON data"}), 400
-        
+
         username = data.get('username')
         password = data.get('password')
-        captcha = data.get('captcha', '').lower()
-        
-        if not username or not password:
+        raw_captcha = data.get('captcha')
+
+        if not isinstance(username, str) or not isinstance(password, str) or not username or not password:
             return jsonify({"code": 400, "message": "用户名和密码不能为空"}), 400
-        
+
         if len(username) < 3 or len(username) > 20:
             return jsonify({"code": 400, "message": "用户名长度需在3-20字符之间"}), 400
-        
+
         if len(password) < 6:
             return jsonify({"code": 400, "message": "密码长度至少6位"}), 400
-        
-        session_captcha = session.get('captcha', '')
-        if captcha != session_captcha:
+
+        session_captcha = session.pop('captcha', None)
+        if (
+            not session_captcha
+            or not isinstance(raw_captcha, str)
+            or raw_captcha.strip().lower() != session_captcha
+        ):
             return jsonify({"code": 400, "message": "验证码错误"}), 400
-        session.pop('captcha', None)
         
         conn = get_db()
         cur = conn.cursor()
@@ -351,15 +357,18 @@ def get_profile():
 @login_required
 def update_profile():
     try:
-        data = request.get_json()
-        if not data:
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
             return jsonify({"code": 400, "message": "No JSON data"}), 400
-        
+
         new_username = data.get('new_username')
-        
-        if not new_username:
+        if new_username is None:
+            new_username = data.get('username')
+
+        if not isinstance(new_username, str) or not new_username.strip():
             return jsonify({"code": 400, "message": "新用户名不能为空"}), 400
-        
+
+        new_username = new_username.strip()
         if len(new_username) < 3 or len(new_username) > 20:
             return jsonify({"code": 400, "message": "用户名长度需在3-20字符之间"}), 400
         
@@ -396,18 +405,18 @@ def update_profile():
 @login_required
 def update_password():
     try:
-        data = request.get_json()
-        if not data:
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
             return jsonify({"code": 400, "message": "No JSON data"}), 400
-        
+
         old_password = data.get('old_password')
         new_password = data.get('new_password')
         confirm_password = data.get('confirm_password')
-        
-        if not old_password or not new_password:
+
+        if not isinstance(old_password, str) or not isinstance(new_password, str) or not old_password or not new_password:
             return jsonify({"code": 400, "message": "原密码和新密码不能为空"}), 400
-        
-        if new_password != confirm_password:
+
+        if not isinstance(confirm_password, str) or new_password != confirm_password:
             return jsonify({"code": 400, "message": "两次输入的新密码不一致"}), 400
         
         if len(new_password) < 6:
