@@ -22,6 +22,7 @@ const range = { name: '温度', unit: '℃', bands: [{ max: 10, state: 'warning'
 let alert: any;
 let requests: any[];
 beforeEach(() => {
+  window.history.replaceState(null, '', '/dashboard');
   localStorage.clear(); Stream.instances = []; vi.stubGlobal('EventSource', Stream);
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };

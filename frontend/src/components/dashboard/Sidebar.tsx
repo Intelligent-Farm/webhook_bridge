@@ -7,10 +7,10 @@ export function Sidebar({ username, onPanel, onLogout, busy, view, onView, alert
   const { width, collapsed, resize, toggle } = useSidebar();
   const [dragging, setDragging] = useState(false);
   return <aside className={`sidebar ${collapsed ? 'collapsed' : ''} ${dragging ? 'is-resizing' : ''}`} style={{ width: collapsed ? 76 : width }}>
-    <a href="#overview" className="brand" onClick={() => onView('overview')}><span className="brand-mark"><Leaf size={22} /></span><span className="sidebar-label">智农云枢<small>AGROPULSE</small></span></a>
+    <a href="#overview" className="brand" onClick={event => { event.preventDefault(); onView('overview'); }}><span className="brand-mark"><Leaf size={22} /></span><span className="sidebar-label">智农云枢<small>AGROPULSE</small></span></a>
     <div className="workspace"><span className="workspace-icon"><Sprout size={20} /></span><div className="sidebar-label"><strong>温室监测</strong><small>环境数据工作台</small></div></div>
     <nav aria-label="主导航"><span className="nav-caption sidebar-label">工作空间</span>
-      <a href="#overview" className={`nav-item ${view === 'overview' ? 'active' : ''}`} aria-current={view === 'overview' ? 'page' : undefined} onClick={() => onView('overview')} title="监测概览"><Activity size={19} /><span className="sidebar-label">监测概览</span></a>
+      <a href="#overview" className={`nav-item ${view === 'overview' ? 'active' : ''}`} aria-current={view === 'overview' ? 'page' : undefined} onClick={event => { event.preventDefault(); onView('overview'); }} title="监测概览"><Activity size={19} /><span className="sidebar-label">监测概览</span></a>
       <button className={`nav-item ${view === 'trends' ? 'active' : ''}`} aria-current={view === 'trends' ? 'page' : undefined} onClick={() => onView('trends')} title="全部趋势"><ChartNoAxesCombined size={19} /><span className="sidebar-label">全部趋势</span></button>
       <button className={`nav-item alert-nav ${view === 'alerts' ? 'active' : ''}`} aria-current={view === 'alerts' ? 'page' : undefined} onClick={() => onView('alerts')} title="告警中心" aria-label={`告警中心，${alertCount ?? '未知'} 条待确认`}><Bell size={19} /><span className="sidebar-label">告警中心</span>{alertCount !== null && alertCount > 0 && <span className="alert-count">{alertCount > 99 ? '99+' : alertCount}</span>}</button>
       <button className={`nav-item ${view === 'logs' ? 'active' : ''}`} aria-current={view === 'logs' ? 'page' : undefined} onClick={() => onView('logs')} title="监测日志"><FileText size={19} /><span className="sidebar-label">监测日志</span></button>

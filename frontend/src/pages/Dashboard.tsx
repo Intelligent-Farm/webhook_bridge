@@ -6,7 +6,6 @@ import { useAlerts } from '../hooks/useAlerts';
 import { useDeviceControl } from '../hooks/useDeviceControl';
 import type { AlertTrendRange } from '../types/alerts';
 import { useDashboardData } from '../hooks/useDashboardData';
-import { useLogs } from '../hooks/useLogs';
 import { Sidebar } from '../components/dashboard/Sidebar';
 import type { DashboardView, Panel } from '../components/dashboard/Sidebar';
 import { SensorCard } from '../components/dashboard/SensorCard';
@@ -28,7 +27,7 @@ import {
 } from '../lib/sensors';
 import { errorMessage } from '../lib/errors';
 import { logsApi } from '../api/logs';
-import { sensorApi } from '../api/sensor';
+import { readDashboardView, syncDashboardViewToUrl } from '../lib/viewRoute';
 import type { ChatMessage, SensorKey } from '../types';
 
 const DeviceControlPanel = lazy(() => import('../components/dashboard/DeviceControlPanel').then(module => ({ default: module.DeviceControlPanel })));
@@ -37,11 +36,17 @@ const AllTrends = lazy(() => import('../components/dashboard/AllTrends').then(mo
 const LogsCenter = lazy(() => import('../components/dashboard/LogsCenter').then(module => ({ default: module.LogsCenter })));
 const ChatPanel = lazy(() => import('../components/dashboard/ChatPanel').then(module => ({ default: module.ChatPanel })));
 const SettingsPanel = lazy(() => import('../components/dashboard/SettingsPanel').then(module => ({ default: module.SettingsPanel })));
+const ExportDataModal = lazy(() => import('../components/dashboard/ExportDataModal').then(module => ({ default: module.ExportDataModal })));
+
+type DashboardModal = Panel | 'export';
 
 export function Dashboard() {
   const { user, logout } = useAuth();
-  const { addLog } = useLogs(String(user?.id ?? user?.username));
-  const [view, setView] = useState<DashboardView>('overview');
+  const [view, setViewState] = useState<DashboardView>(() => readDashboardView());
+  const setView = useCallback((next: DashboardView) => {
+    setViewState(next);
+    syncDashboardViewToUrl(next);
+  }, []);
   const [logLiveTick, setLogLiveTick] = useState(0);
   const lastLogTickRef = useRef(0);
   const bumpLogTick = useCallback((immediate = false) => {
@@ -52,8 +57,7 @@ export function Dashboard() {
   }, []);
   const alertModel = useAlerts(() => setView('alerts'));
   const deviceModel = useDeviceControl({
-    onLog: (message, level) => {
-      addLog(message, level);
+    onLog: () => {
       bumpLogTick(true);
     },
   });
@@ -64,12 +68,6 @@ export function Dashboard() {
   }, [alertModel.refresh, deviceModel.refresh, bumpLogTick]);
   const data = useDashboardData(
     reading => {
-      addLog(
-        reading.is_backfill
-          ? `收到历史补传数据（采集于 ${formatTime(reading.time)}）：温度 ${formatValue(reading.temp)} ℃ · 空气湿度 ${formatValue(reading.air_humi)}% · 土壤湿度 ${formatValue(reading.soil_humi)}%`
-          : `收到传感器数据：温度 ${formatValue(reading.temp)} ℃ · 空气湿度 ${formatValue(reading.air_humi)}% · 土壤湿度 ${formatValue(reading.soil_humi)}%`,
-        'stream',
-      );
       bumpLogTick(!!reading.is_backfill);
     },
     notifications => {
@@ -92,11 +90,10 @@ export function Dashboard() {
   );
   const [trendFocus, setTrendFocus] = useState<SensorKey | null>(null);
   const [trendRange, setTrendRange] = useState<AlertTrendRange | null>(null);
-  const [panel, setPanel] = useState<Panel>(null);
+  const [panel, setPanel] = useState<DashboardModal>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [leaving, setLeaving] = useState(false);
   const [now, setNow] = useState(Date.now());
-  const previousStatus = useRef('');
   const previousNodeState = useRef<'waiting' | 'online' | 'backfilling' | 'offline'>('waiting');
 
   useEffect(() => {
@@ -105,13 +102,17 @@ export function Dashboard() {
   }, []);
 
   useEffect(() => {
-    if (previousStatus.current === data.status) return;
-    previousStatus.current = data.status;
-    addLog(
-      data.status === 'connected' ? '实时数据连接已建立' : data.status === 'connecting' ? '正在连接实时数据' : '实时连接断开，正在自动重试',
-      data.status === 'disconnected' ? 'warn' : 'info',
-    );
-  }, [data.status, addLog]);
+    const onPopState = () => {
+      const next = readDashboardView();
+      setViewState(next);
+      if (next !== 'trends') {
+        setTrendFocus(null);
+        setTrendRange(null);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   const latestTs = data.latest ? timestamp(data.latest.time) : NaN;
   const ageMs = Number.isFinite(latestTs) ? Math.max(0, now - latestTs) : NaN;
@@ -133,23 +134,23 @@ export function Dashboard() {
     previousNodeState.current = nodeState;
     if (prev === 'online' && nodeState === 'offline') {
       const msg = '采集节点超过 15 秒未上报新数据，已判定离线';
-      addLog(msg, 'warn');
       void logsApi.reportClientEvent({ level: 'warn', category: 'sensor', message: msg }).catch(() => {});
+      bumpLogTick(true);
       toast.warning('采集节点已离线，请检查供电或无线链路');
     } else if (prev !== 'backfilling' && nodeState === 'backfilling') {
       const msg = '网关正在回补断网期间的 Flash 历史缓存（当前尚未收到采集节点实时数据）';
-      addLog(msg, 'info');
       void logsApi.reportClientEvent({ level: 'info', category: 'sensor', message: msg }).catch(() => {});
+      bumpLogTick(true);
     } else if (prev === 'backfilling' && nodeState === 'offline') {
       const msg = '历史缓存补传已结束，采集节点仍未恢复实时上报';
-      addLog(msg, 'warn');
       void logsApi.reportClientEvent({ level: 'warn', category: 'sensor', message: msg }).catch(() => {});
+      bumpLogTick(true);
     } else if ((prev === 'offline' || prev === 'backfilling') && nodeState === 'online') {
       const msg = '采集节点已恢复实时在线上报';
-      addLog(msg, 'info');
       void logsApi.reportClientEvent({ level: 'info', category: 'sensor', message: msg }).catch(() => {});
+      bumpLogTick(true);
     }
-  }, [nodeState, addLog]);
+  }, [nodeState, bumpLogTick]);
 
   const healthMask = data.latest?.health_mask;
   const healthyChannels = countHealthyChannels(healthMask);
@@ -174,7 +175,7 @@ export function Dashboard() {
     }
   }
 
-  const titles = { ai: 'AI 农事助手', settings: '账户设置' };
+  const titles = { ai: 'AI 农事助手', settings: '账户设置', export: '导出传感数据' };
   const nodePillText =
     nodeState === 'online'
       ? '节点在线'
@@ -302,10 +303,10 @@ export function Dashboard() {
                   </p>
                 </div>
                 <div className="toolbar page-actions">
-                  <a className="button" href={sensorApi.getExportUrl({ fields: SENSOR_KEYS })}>
+                  <button className="button" onClick={() => setPanel('export')}>
                     <Download size={16} />
-                    导出全部指标
-                  </a>
+                    导出数据
+                  </button>
                   <button className="button primary" disabled={data.loading} onClick={() => void data.refresh()}>
                     <RefreshCw size={16} className={data.loading ? 'spin' : ''} />
                     刷新数据
@@ -501,7 +502,13 @@ export function Dashboard() {
       {panel && (
         <Modal title={titles[panel]} onClose={() => setPanel(null)}>
           <Suspense fallback={<div className="empty-state">正在加载…</div>}>
-            {panel === 'ai' ? <ChatPanel messages={messages} onMessages={setMessages} /> : <SettingsPanel />}
+            {panel === 'ai' ? (
+              <ChatPanel messages={messages} onMessages={setMessages} />
+            ) : panel === 'export' ? (
+              <ExportDataModal faultedMetrics={faultedMetrics} onClose={() => setPanel(null)} />
+            ) : (
+              <SettingsPanel />
+            )}
           </Suspense>
         </Modal>
       )}
