@@ -22,6 +22,7 @@ from core.automation_store import (
 )
 from core.db import get_db
 from core.device_control import publish_edge_rules
+from core.log_store import record_monitoring_log_safe
 from core.logger import log_error, log_info, log_warning
 from core.sse import broadcast_automation_update
 
@@ -65,6 +66,15 @@ def set_automation_mode():
         try:
             conn = get_db()
             data = update_automation_mode(conn, mode, actor=actor)
+            record_monitoring_log_safe(
+                conn,
+                'info',
+                'automation',
+                f"控制模式切换为{'自动联动' if mode == 'auto' else '手动控制'}",
+                source='web-api',
+                actor=actor,
+                details={'mode': mode},
+            )
             conn.commit()
         except Exception as exc:
             log_error(f"Error in PUT /api/automation/mode: {exc}")
@@ -93,6 +103,15 @@ def put_automation_rules():
         try:
             conn = get_db()
             data = save_automation_rules(conn, rules, actor=actor)
+            record_monitoring_log_safe(
+                conn,
+                'info',
+                'automation',
+                f"批量更新智能联动规则（共 {len(data['rules'])} 条）并同步至网关",
+                source='web-api',
+                actor=actor,
+                details={'rule_count': len(data['rules']), 'mode': data['mode']},
+            )
             conn.commit()
         except ValueError as exc:
             return jsonify({'code': 400, 'message': str(exc)}), 400
@@ -125,6 +144,15 @@ def post_automation_rule():
             conn = get_db()
             created = create_automation_rule(conn, payload, actor=actor)
             data = fetch_automation_config(conn)
+            record_monitoring_log_safe(
+                conn,
+                'info',
+                'automation',
+                f"新增自定义联动规则：{created['name']}（{created['metric']} -> {created['device']}）",
+                source='web-api',
+                actor=actor,
+                details={'rule_id': created['id'], 'metric': created['metric'], 'device': created['device']},
+            )
             conn.commit()
         except ValueError as exc:
             return jsonify({'code': 400, 'message': str(exc)}), 400
@@ -153,6 +181,15 @@ def remove_automation_rule(rule_id: int):
             if not deleted:
                 return jsonify({'code': 404, 'message': '联动规则不存在'}), 404
             data = fetch_automation_config(conn)
+            record_monitoring_log_safe(
+                conn,
+                'info',
+                'automation',
+                f"删除联动规则 #{rule_id}（剩余 {len(data['rules'])} 条）",
+                source='web-api',
+                actor=actor,
+                details={'rule_id': rule_id, 'remaining': len(data['rules'])},
+            )
             conn.commit()
         except Exception as exc:
             log_error(f"Error in DELETE /api/automation/rules/{rule_id}: {exc}")

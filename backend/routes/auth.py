@@ -40,6 +40,7 @@ import string
 
 from core.logger import log_info, log_warning, log_error
 from core.db import get_db
+from core.log_store import record_monitoring_log_safe
 from config import SECRET_KEY
 
 auth_bp = Blueprint('auth', __name__)
@@ -170,16 +171,46 @@ def login():
 
         if not row:
             log_warning(f"Login failed: user {username} not found")
+            record_monitoring_log_safe(
+                conn,
+                'warn',
+                'auth',
+                f"登录失败：账户 {username} 不存在",
+                source='auth',
+                actor=username,
+                details={'remote_addr': request.remote_addr},
+                commit=True,
+            )
             return jsonify({"code": 400, "message": "用户名或密码错误"}), 400
         
         user_id, password_hash = row
         if not check_password_hash(password_hash, password):
             log_warning(f"Login failed: wrong password for user {username}")
+            record_monitoring_log_safe(
+                conn,
+                'warn',
+                'auth',
+                f"登录失败：账户 {username} 密码错误",
+                source='auth',
+                actor=username,
+                details={'remote_addr': request.remote_addr},
+                commit=True,
+            )
             return jsonify({"code": 400, "message": "用户名或密码错误"}), 400
         
         session['user_id'] = user_id
         session['username'] = username
         log_info(f"User {username} logged in successfully")
+        record_monitoring_log_safe(
+            conn,
+            'info',
+            'auth',
+            f"用户 {username} 登录系统",
+            source='auth',
+            actor=username,
+            details={'remote_addr': request.remote_addr},
+            commit=True,
+        )
         
         return jsonify({"code": 0, "message": "success"}), 200
     
@@ -244,6 +275,15 @@ def register():
         session['user_id'] = user_id
         session['username'] = username
         log_info(f"User {username} registered successfully")
+        record_monitoring_log_safe(
+            conn,
+            'info',
+            'auth',
+            f"新用户 {username} 注册成功",
+            source='auth',
+            actor=username,
+            commit=True,
+        )
         
         return jsonify({"code": 0, "message": "success"}), 200
     

@@ -16,6 +16,7 @@ from core.device_control_store import (
     fetch_device_states,
     save_device_command,
 )
+from core.log_store import record_monitoring_log_safe
 from core.logger import log_error, log_info, log_warning
 from core.sse import broadcast_device_command
 
@@ -294,6 +295,16 @@ def process_automation_for_reading(
                     log_error(
                         f"Automation failed to publish MQTT command for {device}={state}: {exc}"
                     )
+                    record_monitoring_log_safe(
+                        conn,
+                        'error',
+                        'automation',
+                        f"自动联动指令发布失败：{device} -> {'开启' if state else '关闭'}（{rule_name}）",
+                        source='auto-engine',
+                        actor=rule_name,
+                        details={'device': device, 'state': state, 'reason': reason, 'error': str(exc)},
+                        commit=True,
+                    )
                     continue
 
                 try:
@@ -307,6 +318,15 @@ def process_automation_for_reading(
                         commanded_at=cmd_at,
                     )
                     mark_rules_triggered(conn, action['rule_ids'], state, cmd_at)
+                    record_monitoring_log_safe(
+                        conn,
+                        'info',
+                        'automation',
+                        f"自动联动触发：{device} -> {'开启' if state else '关闭'}（{reason}）",
+                        source='auto-engine',
+                        actor=rule_name,
+                        details={'device': device, 'state': state, 'rule_ids': action['rule_ids'], 'reason': reason},
+                    )
                     conn.commit()
                 except Exception as exc:
                     try:

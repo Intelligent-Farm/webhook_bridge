@@ -27,38 +27,68 @@ import {
   timestamp,
 } from '../lib/sensors';
 import { errorMessage } from '../lib/errors';
+import { logsApi } from '../api/logs';
 import { sensorApi } from '../api/sensor';
 import type { ChatMessage, SensorKey } from '../types';
 
 const DeviceControlPanel = lazy(() => import('../components/dashboard/DeviceControlPanel').then(module => ({ default: module.DeviceControlPanel })));
 const AlertCenter = lazy(() => import('../components/dashboard/AlertCenter').then(module => ({ default: module.AlertCenter })));
 const AllTrends = lazy(() => import('../components/dashboard/AllTrends').then(module => ({ default: module.AllTrends })));
+const LogsCenter = lazy(() => import('../components/dashboard/LogsCenter').then(module => ({ default: module.LogsCenter })));
 const ChatPanel = lazy(() => import('../components/dashboard/ChatPanel').then(module => ({ default: module.ChatPanel })));
 const SettingsPanel = lazy(() => import('../components/dashboard/SettingsPanel').then(module => ({ default: module.SettingsPanel })));
-const LogsPanel = lazy(() => import('../components/dashboard/LogsPanel').then(module => ({ default: module.LogsPanel })));
 
 export function Dashboard() {
   const { user, logout } = useAuth();
-  const { logs, addLog, clearLogs } = useLogs(String(user?.id ?? user?.username));
+  const { addLog } = useLogs(String(user?.id ?? user?.username));
   const [view, setView] = useState<DashboardView>('overview');
+  const [logLiveTick, setLogLiveTick] = useState(0);
+  const lastLogTickRef = useRef(0);
+  const bumpLogTick = useCallback((immediate = false) => {
+    const ts = Date.now();
+    if (!immediate && ts - lastLogTickRef.current < 3000) return;
+    lastLogTickRef.current = ts;
+    setLogLiveTick(n => n + 1);
+  }, []);
   const alertModel = useAlerts(() => setView('alerts'));
-  const deviceModel = useDeviceControl({ onLog: (message, level) => addLog(message, level) });
+  const deviceModel = useDeviceControl({
+    onLog: (message, level) => {
+      addLog(message, level);
+      bumpLogTick(true);
+    },
+  });
   const handleStreamConnect = useCallback(() => {
     alertModel.refresh();
     deviceModel.refresh();
-  }, [alertModel.refresh, deviceModel.refresh]);
+    bumpLogTick(true);
+  }, [alertModel.refresh, deviceModel.refresh, bumpLogTick]);
   const data = useDashboardData(
-    reading => addLog(
-      reading.is_backfill
-        ? `收到历史补传数据（采集于 ${formatTime(reading.time)}）：温度 ${formatValue(reading.temp)} ℃ · 空气湿度 ${formatValue(reading.air_humi)}% · 土壤湿度 ${formatValue(reading.soil_humi)}%`
-        : `收到传感器数据：温度 ${formatValue(reading.temp)} ℃ · 空气湿度 ${formatValue(reading.air_humi)}% · 土壤湿度 ${formatValue(reading.soil_humi)}%`,
-      'stream',
-    ),
-    alertModel.onAlerts,
+    reading => {
+      addLog(
+        reading.is_backfill
+          ? `收到历史补传数据（采集于 ${formatTime(reading.time)}）：温度 ${formatValue(reading.temp)} ℃ · 空气湿度 ${formatValue(reading.air_humi)}% · 土壤湿度 ${formatValue(reading.soil_humi)}%`
+          : `收到传感器数据：温度 ${formatValue(reading.temp)} ℃ · 空气湿度 ${formatValue(reading.air_humi)}% · 土壤湿度 ${formatValue(reading.soil_humi)}%`,
+        'stream',
+      );
+      bumpLogTick(!!reading.is_backfill);
+    },
+    notifications => {
+      alertModel.onAlerts(notifications);
+      bumpLogTick(true);
+    },
     handleStreamConnect,
-    deviceModel.onDeviceAck,
-    deviceModel.onDeviceCommand,
-    deviceModel.onAutomationUpdate,
+    ack => {
+      deviceModel.onDeviceAck(ack);
+      bumpLogTick(true);
+    },
+    cmd => {
+      deviceModel.onDeviceCommand(cmd);
+      bumpLogTick(true);
+    },
+    summary => {
+      deviceModel.onAutomationUpdate(summary);
+      bumpLogTick(true);
+    },
   );
   const [trendFocus, setTrendFocus] = useState<SensorKey | null>(null);
   const [trendRange, setTrendRange] = useState<AlertTrendRange | null>(null);
@@ -102,14 +132,22 @@ export function Dashboard() {
     const prev = previousNodeState.current;
     previousNodeState.current = nodeState;
     if (prev === 'online' && nodeState === 'offline') {
-      addLog('采集节点超过 15 秒未上报新数据，已判定离线', 'warn');
+      const msg = '采集节点超过 15 秒未上报新数据，已判定离线';
+      addLog(msg, 'warn');
+      void logsApi.reportClientEvent({ level: 'warn', category: 'sensor', message: msg }).catch(() => {});
       toast.warning('采集节点已离线，请检查供电或无线链路');
     } else if (prev !== 'backfilling' && nodeState === 'backfilling') {
-      addLog('网关正在回补断网期间的 Flash 历史缓存（当前尚未收到采集节点实时数据）', 'info');
+      const msg = '网关正在回补断网期间的 Flash 历史缓存（当前尚未收到采集节点实时数据）';
+      addLog(msg, 'info');
+      void logsApi.reportClientEvent({ level: 'info', category: 'sensor', message: msg }).catch(() => {});
     } else if (prev === 'backfilling' && nodeState === 'offline') {
-      addLog('历史缓存补传已结束，采集节点仍未恢复实时上报', 'warn');
+      const msg = '历史缓存补传已结束，采集节点仍未恢复实时上报';
+      addLog(msg, 'warn');
+      void logsApi.reportClientEvent({ level: 'warn', category: 'sensor', message: msg }).catch(() => {});
     } else if ((prev === 'offline' || prev === 'backfilling') && nodeState === 'online') {
-      addLog('采集节点已恢复实时在线上报', 'info');
+      const msg = '采集节点已恢复实时在线上报';
+      addLog(msg, 'info');
+      void logsApi.reportClientEvent({ level: 'info', category: 'sensor', message: msg }).catch(() => {});
     }
   }, [nodeState, addLog]);
 
@@ -136,7 +174,7 @@ export function Dashboard() {
     }
   }
 
-  const titles = { ai: 'AI 农事助手', logs: '运行日志', settings: '账户设置' };
+  const titles = { ai: 'AI 农事助手', settings: '账户设置' };
   const nodePillText =
     nodeState === 'online'
       ? '节点在线'
@@ -182,7 +220,10 @@ export function Dashboard() {
       <div className="main-shell">
         <header className="topbar">
           <div className="breadcrumb">
-            工作空间 <span>/</span> <strong>{view === 'trends' ? '全部趋势' : view === 'alerts' ? '告警中心' : '监测概览'}</strong>
+            工作空间 <span>/</span>{' '}
+            <strong>
+              {view === 'trends' ? '全部趋势' : view === 'alerts' ? '告警中心' : view === 'logs' ? '监测日志' : '监测概览'}
+            </strong>
           </div>
           <div className="toolbar">
             <span
@@ -229,6 +270,10 @@ export function Dashboard() {
                   setView('trends');
                 }}
               />
+            </Suspense>
+          ) : view === 'logs' ? (
+            <Suspense fallback={<div className="surface empty-state">正在加载监测日志…</div>}>
+              <LogsCenter liveTick={logLiveTick} />
             </Suspense>
           ) : view === 'trends' ? (
             <>
@@ -454,9 +499,9 @@ export function Dashboard() {
       </div>
       <AssistantCapsule onOpen={() => setPanel('ai')} />
       {panel && (
-        <Modal title={titles[panel]} onClose={() => setPanel(null)} wide={panel === 'logs'}>
+        <Modal title={titles[panel]} onClose={() => setPanel(null)}>
           <Suspense fallback={<div className="empty-state">正在加载…</div>}>
-            {panel === 'ai' ? <ChatPanel messages={messages} onMessages={setMessages} /> : panel === 'logs' ? <LogsPanel logs={logs} onClear={clearLogs} /> : <SettingsPanel />}
+            {panel === 'ai' ? <ChatPanel messages={messages} onMessages={setMessages} /> : <SettingsPanel />}
           </Suspense>
         </Modal>
       )}

@@ -38,7 +38,18 @@ from core.sse import add_sse_client, remove_sse_client, broadcast_sse, broadcast
 from core.alert_store import process_reading
 from core.alert_engine import finite_number
 from core.automation_store import process_automation_for_reading
-from core.sensor_health import healthy_metric_sql, mask_faulted_metrics, parse_health_mask
+from core.log_store import record_monitoring_log_safe
+from core.sensor_health import (
+    SENSOR_HEALTH_ALL,
+    SENSOR_HEALTH_BH1750,
+    SENSOR_HEALTH_JW01,
+    SENSOR_HEALTH_PH4052,
+    SENSOR_HEALTH_SH393,
+    SENSOR_HEALTH_SHT30,
+    healthy_metric_sql,
+    mask_faulted_metrics,
+    parse_health_mask,
+)
 from core.ranges import RANGES
 from core.trend_service import (
     normalize_timezone_bounds,
@@ -112,6 +123,25 @@ def _get_ingest_status(server_now: float) -> dict:
         'backfill_active': backfill_active,
         'backfill_data_time': last_backfill_data_time if backfill_active else None,
     }
+
+
+def _faulted_sensor_labels(health_mask) -> list:
+    if health_mask is None or health_mask == SENSOR_HEALTH_ALL:
+        return []
+    channel_bits = (
+        (SENSOR_HEALTH_BH1750, '光照(BH1750)'),
+        (SENSOR_HEALTH_SHT30, '温湿度(SHT30)'),
+        (SENSOR_HEALTH_SH393, '土壤湿度(SH393)'),
+        (SENSOR_HEALTH_JW01, 'CO2(JW01)'),
+        (SENSOR_HEALTH_PH4052, '土壤pH(PH4052)'),
+    )
+    return [label for bit, label in channel_bits if (health_mask & bit) == 0]
+
+
+def _fmt_metric(value, unit='') -> str:
+    if value is None:
+        return '—'
+    return f'{value}{unit}'
 
 
 def _reset_ingest_state() -> None:
@@ -260,6 +290,66 @@ def handle_sensor_data():
         }
         # 历史缓存补传仅入库与推送前端，跳过实时告警与自动联动，防止陈旧读数误触发设备或告警风暴
         notifications = [] if is_backfill else process_reading(conn, alert_reading)
+        faulted_labels = _faulted_sensor_labels(health_mask)
+        sensor_summary = (
+            f"温度 {_fmt_metric(temp_clean, '℃')} · "
+            f"空湿 {_fmt_metric(air_humi_clean, '%')} · "
+            f"土湿 {_fmt_metric(soil_humi_clean, '%')} · "
+            f"光照 {_fmt_metric(light_clean, 'lux')} · "
+            f"pH {_fmt_metric(ph_clean)} · "
+            f"CO2 {_fmt_metric(co2_clean, 'ppm')}"
+        )
+        sensor_details = {
+            'temp': temp_clean,
+            'air_humi': air_humi_clean,
+            'soil_humi': soil_humi_clean,
+            'light': light_clean,
+            'ph': ph_clean,
+            'co2': co2_clean,
+            'health_mask': health_mask,
+            'is_backfill': is_backfill,
+            'reading_time': reading_time,
+        }
+        if is_backfill:
+            record_monitoring_log_safe(
+                conn,
+                'info',
+                'sensor',
+                f"收到网关历史缓存补传（采集于 {reading_time}）：{sensor_summary}",
+                source='gateway-backfill',
+                details=sensor_details,
+            )
+        elif faulted_labels:
+            sensor_details['faulted_channels'] = faulted_labels
+            record_monitoring_log_safe(
+                conn,
+                'warn',
+                'sensor',
+                f"检测到传感器通道异常（{'、'.join(faulted_labels)}）：{sensor_summary}",
+                source='sensor-node',
+                details=sensor_details,
+            )
+        else:
+            record_monitoring_log_safe(
+                conn,
+                'debug',
+                'sensor',
+                f"传感器实时上报：{sensor_summary}",
+                source='sensor-node',
+                details=sensor_details,
+            )
+        for notice in notifications:
+            notice_level = 'critical' if notice.get('level') == 'critical' else 'warn'
+            metric_key = notice.get('metric', 'unknown')
+            metric_name = RANGES.get(metric_key, {}).get('name', metric_key)
+            record_monitoring_log_safe(
+                conn,
+                notice_level,
+                'alert',
+                f"环境告警触发：{metric_name}（{'严重' if notice_level == 'critical' else '一般'}）",
+                source='alert-engine',
+                details=notice,
+            )
         conn.commit()
         
         cur.close()

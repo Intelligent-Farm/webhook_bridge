@@ -10,6 +10,7 @@ import time
 from psycopg2.extras import Json, RealDictCursor
 
 from core.db import get_db
+from core.log_store import record_monitoring_log_safe
 from core.ranges import RANGES
 from core.alert_engine import advance, event, reset_timers, FRESHNESS_SECONDS
 
@@ -213,6 +214,15 @@ def update_rules(items, actor_id, actor):
             cur.execute('''UPDATE environmental_alert_rules SET enabled=%s,trigger_seconds=%s,
                 recovery_seconds=%s,version=version+1,state=%s,updated_at=%s,updated_by=%s,updated_by_id=%s WHERE metric=%s''',
                         (item['enabled'], item['trigger_seconds'], item['recovery_seconds'], Json(row['state']), now, actor, actor_id, row['metric']))
+    record_monitoring_log_safe(
+        conn,
+        'info',
+        'alert',
+        '更新环境告警触发与恢复规则配置',
+        source='alert-rules',
+        actor=actor,
+        details={'rule_count': len(rows)},
+    )
     conn.commit()
     return get_rules()
 
@@ -239,5 +249,14 @@ def acknowledge(alert_id, version, note, actor_id, actor):
             if record['status'] == 'active':
                 state['active'][record['direction']] = record
                 cur.execute('UPDATE environmental_alert_rules SET state=%s WHERE metric=%s', (Json(state), found['metric']))
+            record_monitoring_log_safe(
+                conn,
+                'info',
+                'alert',
+                f"确认环境告警 #{alert_id}" + (f"（备注：{note}）" if note else ''),
+                source='alert-center',
+                actor=actor,
+                details={'alert_id': alert_id, 'version': version, 'metric': found['metric']},
+            )
     conn.commit()
     return serialize(record)

@@ -30,6 +30,7 @@ from core.device_control_store import (
     save_device_ack,
     save_device_command,
 )
+from core.log_store import record_monitoring_log_safe
 from core.logger import log_error, log_info, log_warning
 from core.sse import broadcast_device_ack, broadcast_device_command
 
@@ -163,6 +164,16 @@ def handle_control_ack():
     try:
         conn = get_db()
         save_device_ack(conn, record['device'], record['state'], record['ok'], ack_at)
+        record_monitoring_log_safe(
+            conn,
+            'info' if record['ok'] else 'error',
+            'device',
+            f"硬件执行回执：{record['device']} -> {'开启' if record['state'] else '关闭'}"
+            f"（{'成功' if record['ok'] else '执行失败'}）",
+            source='actuator',
+            actor='hardware',
+            details=record,
+        )
         conn.commit()
     except Exception as exc:
         log_warning(f"Failed to persist device ACK: {exc}")
@@ -189,6 +200,16 @@ def control_device():
     try:
         conn = get_db()
         if fetch_automation_mode(conn) == 'auto':
+            record_monitoring_log_safe(
+                conn,
+                'warn',
+                'device',
+                f"人工控制被拦截（当前处于自动联动模式）：{command['device']} -> {'开启' if command['state'] else '关闭'}",
+                source='web-api',
+                actor=session.get('username'),
+                details=command,
+                commit=True,
+            )
             return jsonify({
                 'code': 409,
                 'message': '当前为自动联动模式，请先切换为手动模式后再人工控制设备',
@@ -209,6 +230,19 @@ def control_device():
         publish_device_command(command['device'], command['state'])
     except Exception as exc:
         log_error(f"Failed to publish device command: {exc}")
+        try:
+            record_monitoring_log_safe(
+                get_db(),
+                'error',
+                'device',
+                f"设备指令 MQTT 发布失败：{command['device']} -> {'开启' if command['state'] else '关闭'}",
+                source='mqtt-broker',
+                actor=session.get('username'),
+                details={**command, 'error': str(exc)},
+                commit=True,
+            )
+        except Exception:
+            pass
         return jsonify({'code': 503, 'message': '设备指令发布失败，请检查 MQTT 服务'}), 503
 
     actor = session.get('username')
@@ -221,6 +255,15 @@ def control_device():
             actor=actor,
             source='manual',
             commanded_at=cmd_at,
+        )
+        record_monitoring_log_safe(
+            conn,
+            'info',
+            'device',
+            f"人工控制下发：{command['device']} -> {'开启' if command['state'] else '关闭'}",
+            source='manual',
+            actor=actor,
+            details=command,
         )
         conn.commit()
     except Exception as exc:

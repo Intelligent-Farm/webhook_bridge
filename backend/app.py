@@ -41,11 +41,13 @@ from datetime import timedelta
 
 from core.automation_store import fetch_automation_config
 from core.device_control import publish_edge_rules
+from core.log_store import ensure_monitoring_logs_schema, record_monitoring_log_safe
 from core.logger import init_logger, log_info, log_warning
 from core.db import init_db_pool, close_db, close_db_pool, get_db
 from routes.api import api_bp
 from routes.automation import automation_bp
 from routes.devices import devices_bp
+from routes.logs import logs_bp
 from routes.views import views_bp
 from routes.auth import auth_bp
 from routes.ai import ai_bp
@@ -112,12 +114,35 @@ def _sync_edge_rules_on_startup():
         log_warning(f"Startup edge automation rules sync skipped: {exc}")
 
 
+def _init_monitoring_logs_on_startup():
+    """启动时自动确保 monitoring_logs 表及索引就绪并写入一条服务启动记录。"""
+    try:
+        with app.app_context():
+            try:
+                conn = get_db()
+                ensure_monitoring_logs_schema(conn)
+                record_monitoring_log_safe(
+                    conn,
+                    'info',
+                    'system',
+                    '监测后台服务已启动，监测日志持久化就绪',
+                    source='webhook-bridge',
+                    commit=True,
+                )
+            finally:
+                close_db()
+    except Exception as exc:
+        log_warning(f"Startup monitoring logs init skipped: {exc}")
+
+
+_init_monitoring_logs_on_startup()
 _sync_edge_rules_on_startup()
 
 # 注册蓝图
 app.register_blueprint(api_bp, url_prefix='/api')
 app.register_blueprint(devices_bp, url_prefix='/api')
 app.register_blueprint(automation_bp, url_prefix='/api/automation')
+app.register_blueprint(logs_bp, url_prefix='/api/logs')
 app.register_blueprint(views_bp, url_prefix='/')
 app.register_blueprint(auth_bp, url_prefix='/auth')
 app.register_blueprint(ai_bp, url_prefix='/api/ai')

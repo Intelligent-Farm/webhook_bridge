@@ -1,8 +1,8 @@
 import { Bell, Activity, ChartNoAxesCombined, FileText, Leaf, LogOut, PanelLeftClose, PanelLeftOpen, Settings, Sprout, WandSparkles } from 'lucide-react';
 import { useSidebar } from '../../hooks/useSidebar';
 import { useState } from 'react';
-export type Panel = 'ai' | 'logs' | 'settings' | null;
-export type DashboardView = 'overview' | 'trends' | 'alerts';
+export type Panel = 'ai' | 'settings' | null;
+export type DashboardView = 'overview' | 'trends' | 'alerts' | 'logs';
 export function Sidebar({ username, onPanel, onLogout, busy, view, onView, alertCount = null }: { alertCount?: number | null; view: DashboardView; onView: (view: DashboardView) => void; username: string; onPanel: (panel: Panel) => void; onLogout: () => void; busy: boolean }) {
   const { width, collapsed, resize, toggle } = useSidebar();
   const [dragging, setDragging] = useState(false);
@@ -13,7 +13,7 @@ export function Sidebar({ username, onPanel, onLogout, busy, view, onView, alert
       <a href="#overview" className={`nav-item ${view === 'overview' ? 'active' : ''}`} aria-current={view === 'overview' ? 'page' : undefined} onClick={() => onView('overview')} title="监测概览"><Activity size={19} /><span className="sidebar-label">监测概览</span></a>
       <button className={`nav-item ${view === 'trends' ? 'active' : ''}`} aria-current={view === 'trends' ? 'page' : undefined} onClick={() => onView('trends')} title="全部趋势"><ChartNoAxesCombined size={19} /><span className="sidebar-label">全部趋势</span></button>
       <button className={`nav-item alert-nav ${view === 'alerts' ? 'active' : ''}`} aria-current={view === 'alerts' ? 'page' : undefined} onClick={() => onView('alerts')} title="告警中心" aria-label={`告警中心，${alertCount ?? '未知'} 条待确认`}><Bell size={19} /><span className="sidebar-label">告警中心</span>{alertCount !== null && alertCount > 0 && <span className="alert-count">{alertCount > 99 ? '99+' : alertCount}</span>}</button>
-      <button className="nav-item" onClick={() => onPanel('logs')} title="运行日志"><FileText size={19} /><span className="sidebar-label">运行日志</span></button>
+      <button className={`nav-item ${view === 'logs' ? 'active' : ''}`} aria-current={view === 'logs' ? 'page' : undefined} onClick={() => onView('logs')} title="监测日志"><FileText size={19} /><span className="sidebar-label">监测日志</span></button>
       <button className="nav-item" onClick={() => onPanel('ai')} title="AI 农事助手"><WandSparkles size={19} /><span className="sidebar-label">AI 农事助手</span></button>
     </nav>
     <div className="sidebar-bottom">
