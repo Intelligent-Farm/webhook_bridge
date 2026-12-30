@@ -34,7 +34,7 @@ from datetime import datetime
 
 from core.logger import log_info, log_warning, log_error
 from core.db import get_db
-from core.sse import add_sse_client, remove_sse_client, broadcast_sse, broadcast_alerts, sse_clients
+from core.sse import add_sse_client, remove_sse_client, broadcast_sse, broadcast_alerts
 from core.alert_store import process_reading
 from core.alert_engine import finite_number
 from core.automation_store import process_automation_for_reading

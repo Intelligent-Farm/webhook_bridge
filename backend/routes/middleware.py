@@ -32,7 +32,7 @@
     5. 已登录 → 放行
     6. 未登录 → API 返回 401，页面重定向到登录页
 """
-from flask import session, redirect, url_for, request, jsonify
+from flask import session, request, jsonify
 
 
 def register_middleware(app):

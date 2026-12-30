@@ -22,7 +22,6 @@
     close_db_pool()          → 应用关闭时（atexit），销毁整个连接池
 """
 
-import atexit
 import psycopg2
 from psycopg2 import pool
 from flask import g
@@ -163,16 +162,3 @@ def close_db_pool():
         connection_pool.closeall()
         connection_pool = None
         log_info("数据库连接池已关闭")
-
-
-# 保留旧接口以兼容现有代码（路由中手动管理连接）
-# 推荐新代码使用 get_db() + close_db() 自动管理模式
-def get_db_connection():
-    """[兼容接口] 获取数据库连接 — 推荐使用 get_db() 代替"""
-    return get_db()
-
-
-def release_db_connection(conn):
-    """[兼容接口] 归还数据库连接 — 推荐使用 close_db() 代替，此函数在 g 模式下为空操作"""
-    # 在 g 模式下，连接由 close_db() 统一归还，此函数不做任何事
-    pass

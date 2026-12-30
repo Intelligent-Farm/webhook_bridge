@@ -31,7 +31,7 @@
 用户认证流程:
     用户访问 → 输入用户名密码验证码 → /auth/login → 验证 → 设置Session → 访问Dashboard
 """
-from flask import Blueprint, request, jsonify, session, redirect, url_for
+from flask import Blueprint, request, jsonify, session, redirect
 from werkzeug.security import generate_password_hash, check_password_hash
 from PIL import Image, ImageDraw, ImageFont
 import io
@@ -41,7 +41,6 @@ import string
 from core.logger import log_info, log_warning, log_error
 from core.db import get_db
 from core.log_store import record_monitoring_log_safe
-from config import SECRET_KEY
 
 auth_bp = Blueprint('auth', __name__)
 

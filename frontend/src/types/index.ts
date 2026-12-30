@@ -55,14 +55,6 @@ export interface User {
   username: string;
 }
 
-export interface LogEntry {
-  id: string;
-  timestamp: string;
-  level: 'info' | 'warn' | 'error' | 'stream';
-  message: string;
-  data?: unknown;
-}
-
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
