@@ -183,11 +183,12 @@ Thumbs.db
 .*.sw[a-p]
 .sw[a-p]
 
-# Skill files & frontend-design directory
+# Skill files & local docs (excluded from remote repo)
 SKILL.md
 frontend-design/
 .gstack/
 .docs/
+/docs/
 
 # Claude Code 本地会话配置
 .claude/

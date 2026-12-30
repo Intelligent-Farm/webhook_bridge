@@ -1,55 +1,102 @@
-# webhook_bridge
-A bridge to contact firmware and Web
+# webhook_bridge（智农云枢上位机）
 
-## 异常告警中心
+智慧农业物联网监测与控制系统上位机平台，基于 **Flask + PostgreSQL (TimescaleDB) + EMQX + React 19 + TypeScript + Vite** 构建，通过 EMQX Webhook 与 MQTT 双向桥接 STM32 LoRa / NB-IoT 下位机，提供实时环境监测、多周期趋势分析、异常告警中心、全链路监测日志、五路设备远程控制、云边协同自动阈值联动与 AI 农事助手。
 
-告警在后端随新读数计算，浏览器关闭后仍会记录。侧栏「告警中心」、顶部铃铛和概览「环境观察」均可进入；支持等级、状态、指标和日期筛选、分页、共享确认、处理备注、事件详情及对应时段趋势。
+---
 
-### 首次启用／部署升级
+## 核心功能模块
 
-先配置根目录 `.env` 的 PostgreSQL 参数，再在项目根目录执行：
+- **监测概览（`/dashboard`）**：
+  - 6 项环境指标卡片（空气温度、空气湿度、土壤湿度、光照强度、土壤 pH、CO₂ 浓度）与 24 小时均值/极值统计；
+  - 传感器硬件健康掩码（5 路独立故障识别与异常通道清洗，防止传感器掉线伪造 0 值污染统计与趋势）；
+  - 采集节点在线状态（15 秒超时离线判定）与网关 W25Q64 断网历史缓存补传识别（补传期间自动跳过实时告警与自动联动）；
+  - 自定义传感数据导出弹窗（支持任意指标组合勾选、一键排除故障通道、快捷时间预设与精确起止日期 CSV 导出）。
+- **远程控制与云边协同自动联动**：
+  - 5 路执行器通道（`fan` / `pump` / `light` / `valve` / `relay`）支持手动远程开关、硬件 ACK 闭环回执确认与控制审计历史；
+  - 支持全局「手动 / 自动联动」模式切换与带回差（滞回）+ 冷却防抖的阈值联动规则增删改；
+  - 每次模式或规则变更自动以 Retained 消息发布至 MQTT `farm/control/rules`，同步落盘到网关 W25Q64 以便断网边缘自治。
+- **全部趋势（`/dashboard?view=trends`）**：
+  - 6 项指标实时与多周期历史聚合（`live` / `30m` / `1h` / `6h` / `12h` / `24h` / `7d` / `8w` / `12m` / `5y` / 自定义区间）；
+  - 缺失时间桶保留为 `null` 并断开曲线与渐变填充，避免将无数据误绘为 0。
+- **异常告警中心（`/dashboard?view=alerts`）**：
+  - 服务端持续超限状态机（默认连续超限 60 秒触发、连续正常 30 秒恢复），支持一般/严重分级升级、多人共享确认与备注、自定义规则时长及跳转告警时段趋势。
+- **监测日志中心（`/dashboard?view=logs`）**：
+  - PostgreSQL `monitoring_logs` 持久化全链路事件（传感采集、设备控制、自动联动、环境告警、账户安全、系统运行）；
+  - 支持五级日志等级（`严重` / `错误` / `警告` / `信息` / `调试`）、日期时间范围与快捷预设、模块筛选、关键词搜索、结构化 JSON 详情展开、实时追踪及按筛选条件导出 CSV / TXT（最高 10,000 条）。
+- **AI 农事助手与账户安全**：
+  - 接入 OpenAI 兼容接口，结合最新健康传感器数据提供农事诊断建议，支持多 API Key 轮询与排队防抖；
+  - Session Cookie 鉴权、一次性图形验证码、用户名/密码管理与深浅色主题切换。
+
+---
+
+## 快速启动与部署
+
+### 1. 环境准备
+
+复制配置模板并填写 PostgreSQL、Session 密钥、MQTT 及可选 AI 参数：
 
 ```powershell
+Copy-Item backend\.env.example .env
+```
+
+安装依赖并构建前端：
+
+```powershell
+.\.venv\Scripts\pip.exe install -r backend\requirements.txt
+npm --prefix frontend install
+npm --prefix frontend run build
+```
+
+### 2. 初始化数据库表结构
+
+按需运行幂等初始化脚本（均不破坏现有业务数据；`monitoring_logs` 表会在后端启动时自动建表）：
+
+```powershell
+# 账户表：执行 backend/init_users_table.sql
 .\.venv\Scripts\python.exe backend/init_alerts.py
-npm.cmd --prefix frontend run build
+.\.venv\Scripts\python.exe backend/init_device_control.py
 ```
 
-随后重启 Flask。没有 `.venv` 时使用已安装 `backend/requirements.txt` 的 Python 环境。初始化脚本只添加告警相关表、索引和缺失的默认规则，可重复运行，不修改现有传感器、账户或告警记录。**必须先初始化再启动新版后端**：上报数据与告警状态在同一事务内提交，缺少告警表时上报会失败而不会只保存一半。
-
-### 时间与处理规则
-
-- 六指标默认连续超限 **60 秒**触发，连续正常 **30 秒**恢复；一般／严重等级沿用 `backend/core/ranges.py`。
-- 同指标同方向的持续异常合并。持续严重达到触发时长后升级原告警，重新待确认，保留之前的确认记录与历史最高等级。
-- 源时间与服务端接收时间均需满足持续时长。相邻有效上报间隔超过 **35 秒**、缺失值或过期数据会重置未完成计时，不会自动恢复已有告警。重复和乱序样本不推进判断；超前超过 5 秒的时间戳不参与判断。
-- 相反方向的异常分别记录；只有持续处于正常范围才能恢复，因此从偏低直接变为偏高不会被视为恢复。
-- 所有已登录用户共同确认，记录确认人、时间与最多 1000 字备注。确认表示已知晓，不改变环境恢复状态。多人同时确认保留首次结果；升级后旧版本确认返回冲突，要求刷新核对。
-- 所有已登录用户可按指标启停告警、设置 1–86400 秒触发／恢复时间。阈值只读。规则变更记录修改人和前后配置，重置该指标未完成计时；停用后已有告警仍可更新、升级和恢复。
-- 侧栏与铃铛统计全部待确认记录，包含已恢复但未确认的告警。首次加载不提示历史通知，新的触发和升级只提示一次。
-- 时间存储为 UTC，界面按浏览器时区显示；从告警进入趋势时包含前后 5 分钟上下文。不会从已有历史传感器数据补建旧告警。
-
-### 后端与接口
-
-`core/alert_engine.py` 是纯状态机；`core/alert_store.py` 管理 PostgreSQL 事务与行锁；`routes/alerts.py` 提供登录保护接口。规则、计时状态、告警和确认历史都持久化，重启不会清空。确认及规则写入额外验证 `X-Alert-CSRF`，令牌由摘要或规则 GET 返回。
-
-| 接口 | 说明 |
-|---|---|
-| `GET /api/alerts` | 列表；status、metric、level、unconfirmed、start、end、page、page_size 筛选 |
-| `GET /api/alerts/summary` | 待确认数量、当前告警指标和 CSRF 令牌 |
-| `GET /api/alerts/<id>` | 详情、触发阈值快照与事件历史 |
-| `POST /api/alerts/<id>/ack` | `{version,note}` 共同确认 |
-| `GET /api/alerts/rules` | 六指标规则、阈值和 CSRF 令牌 |
-| `PUT /api/alerts/rules` | `{rules:[...]}` 保存六项带版本的共享规则 |
-
-SSE 使用独立的 `alerts` 命名事件，与传感器数据分开。每 15 秒、恢复连接及返回可见页面时重新查询告警，修复漏收的更新。当前 SSE 注册表仍为单进程内存结构；多进程部署时，跨进程页面通过定期查询同步，实时通知不保证跨进程送达。
-
-### 验证
+### 3. 运行服务
 
 ```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p 'test_*.py' -v
-npm.cmd --prefix frontend run test -- --maxWorkers 2
-npm.cmd --prefix frontend run build
+# 生产模式（Flask 同源托管 frontend/dist，监听 0.0.0.0:5000）
+Set-Location backend
+..\.venv\Scripts\python.exe app.py
+
+# 前端开发热更新模式（5173 端口，自动代理 /api 与 /auth 到 5000）
+npm --prefix frontend run dev
 ```
 
-真实数据库测试在 `backend/tests/test_alert_database.py`。显式设置 `ALERT_TEST_DSN` 后运行该文件，会创建独立随机测试 schema 并在结束后删除，测试不会写入业务表；未设置时跳过数据库测试。需有创建 schema 的权限。并发测试使用两个独立连接验证共同确认。
+---
 
-可使用 `backend/tests/preview_server.py` 和 `http://localhost:5055/__preview` 查看标有「测试数据预览」的示例告警；预览确认与规则仅保存在该进程内存中，不影响实际温室。详细前端说明见 [frontend/README.md](frontend/README.md)。
+## 核心 API 概览
+
+| 分类 | 接口 | 说明 |
+| :--- | :--- | :--- |
+| **数据与趋势** | `POST /api/sensor_data` / `GET /api/stream` | EMQX 传感入库与 SSE 实时推送（含心跳与命名事件） |
+| | `GET /api/latest` / `/api/stats` / `/api/trend` / `/api/export` / `/api/ranges` | 最新读数、24h 统计、多周期趋势、CSV 导出与阈值源 |
+| **设备与联动** | `POST /api/devices/control` / `POST /api/control_ack` | 单设备 MQTT 控制下发与 EMQX 硬件 ACK 回执接收 |
+| | `GET /api/devices/status` / `GET /api/devices/history` | 设备最新确认态与控制审计记录 |
+| | `GET/PUT/POST/DELETE /api/automation/*` | 手/自动模式切换、规则管理与 MQTT Retained 同步 |
+| **告警中心** | `GET /api/alerts` / `/summary` / `/<id>` / `/rules` | 告警分页检索、摘要、详情与规则读取 |
+| | `POST /api/alerts/<id>/ack` / `PUT /api/alerts/rules` | 共享告警确认与规则更新（需 `X-Alert-CSRF`） |
+| **监测日志** | `GET /api/logs` / `GET /api/logs/export` / `POST /api/logs/client` | 多级分页检索、CSV/TXT 导出与客户端事件记录 |
+| **AI 与认证** | `POST /api/ai/ask` / `GET /api/ai/status` | AI 农事问答与配置状态 |
+| | `/auth/captcha` / `/login` / `/register` / `/logout` / `/status` / `/profile` / `/password` | 验证码、登录注册会话与账户资料管理 |
+| **健康检查** | `GET /health` | 服务健康探针 |
+
+---
+
+## 测试与验证
+
+```powershell
+# 后端单元测试（设置 ALERT_TEST_DSN 时额外执行独立临时 Schema 真库并发测试）
+.\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p "test_*.py" -v
+
+# 前端单元测试与生产构建
+npm --prefix frontend test
+npm --prefix frontend run build
+```
+
+详细前端开发说明见 [frontend/README.md](frontend/README.md)，工程架构与协作约定见 [AGENTS.md](AGENTS.md)。
